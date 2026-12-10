@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Smart Traffic Light Simulator</title>
+  <meta name="claude:search" content="An interactive four-way traffic intersection simulator that shows how discrete mathematics controls traffic lights. Start, pause and step through signal phases, request pedestrian crossings and watch vehicles queue and cross a night-time junction. Live panels show the finite state machine, conflict graph, sets, relations, a Boolean safety truth table and the transition function. A dark signal-controller style dashboard with road-sign lettering, for a computer science course project.">
+  <meta name="description" content="Smart Traffic Light Simulator — an application of Discrete Mathematics: finite state machines, graph theory, set theory, relations, Boolean algebra and functions.">
+  <link rel="stylesheet" href="style.css">
+  <script>document.documentElement.classList.add('js');</script>
+</head>
+<body>
+
+<!-- Icon set (inline SVG symbols, no icon fonts or emoji) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-walk" viewBox="0 0 24 24">
+    <circle cx="13.5" cy="3.6" r="2.3"/>
+    <path d="M12.4 6.9c-.6 0-1.1.3-1.5.7L7.6 10.9v4h2v-3.2l1.3-1.2-1.4 7.1-3.6 4.4 1.6 1.3 4-4.9.9-3.3 2.2 2.3V23h2v-6.4l-2.4-2.6.7-3.6 1.3 1.9h3.6v-2h-2.5l-1.9-2.9c-.4-.5-1-.8-1.6-.8z"/>
+  </symbol>
+  <symbol id="i-hand" viewBox="0 0 24 24">
+    <path d="M7.5 12.2V5.4a1.4 1.4 0 0 1 2.8 0v5.4h.7V3.6a1.4 1.4 0 0 1 2.8 0v7.2h.7V4.6a1.4 1.4 0 0 1 2.8 0v6.9h.7V7.4a1.4 1.4 0 0 1 2.8 0v8.1c0 4.2-3.2 7.5-7.2 7.5-2.7 0-4.6-1.3-6-3.4l-3.4-5.3a1.4 1.4 0 0 1 2.3-1.6z"/>
+  </symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.6v14.8c0 .8.9 1.3 1.6.8l11-7.4a1 1 0 0 0 0-1.6l-11-7.4C7.9 3.3 7 3.8 7 4.6z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="5.5" y="4" width="4.6" height="16" rx="1.2"/><rect x="13.9" y="4" width="4.6" height="16" rx="1.2"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M3.8 3.6v4.9h4.9" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M4.5 5.2v13.6c0 .8.9 1.3 1.6.8l9.3-6.8a1 1 0 0 0 0-1.6L6.1 4.4c-.7-.5-1.6 0-1.6.8z"/><rect x="16.6" y="4.5" width="3.4" height="15" rx="1.1"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2.3l8.2 3.1v6.3c0 5.1-3.5 8.8-8.2 10-4.7-1.2-8.2-4.9-8.2-10V5.4z"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.2 2.5 4.8 13.4h6l-1 8.1 8.4-10.9h-6z"/></symbol>
+</svg>
+
+<!-- ===================== A. HEADER ===================== -->
+<header class="app-header">
+  <div class="header-inner">
+    <div class="brand">
+      <div class="logo-head rise" style="--d:0" id="logoHead" data-state="GREEN" aria-hidden="true"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+      <div class="brand-text">
+        <h1 class="rise" style="--d:1">Smart Traffic Light Simulator</h1>
+        <p class="subtitle rise" style="--d:2">An Application of Discrete Mathematics</p>
+      </div>
+    </div>
+    <div class="header-status rise" style="--d:3">
+      <div class="chip status-chip" id="statusPill" data-tip="Simulation status">
+        <span class="led"></span><span id="statusText">READY</span>
+      </div>
+      <div class="chip safety-chip safe" id="safetyPill" data-tip="SAFE = ¬(NS∧EW) ∧ ¬(NS∧PED) ∧ ¬(EW∧PED), evaluated on the live signals">
+        <svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg><span id="safetyText">SAFE</span>
+      </div>
+      <div class="chip readout-chip" data-tip="Current FSM state q"><small>q</small><span id="headerState">NS_GREEN</span></div>
+      <div class="chip readout-chip" data-tip="Elapsed simulation time"><small>T+</small><span id="simClock">00:00.0</span></div>
+    </div>
+  </div>
+</header>
+
+<nav class="section-nav" aria-label="Sections">
+  <div class="nav-links" id="navLinks">
+    <a href="#simulator">Simulator</a>
+    <a href="#monitor">Safety monitor</a>
+    <a href="#stats">Statistics</a>
+    <a href="#log">Event log</a>
+    <a href="#math">Discrete maths</a>
+    <a href="#learn">How it works</a>
+    <span class="nav-ink" id="navInk" aria-hidden="true"></span>
+  </div>
+  <div class="nav-status" aria-hidden="true"><span id="navState">q = NS_GREEN</span><span class="nav-safe safe" id="navSafety">SAFE</span></div>
+</nav>
+
+<main>
+
+  <!-- ===================== B + C + controls ===================== -->
+  <section id="simulator" class="sim-grid">
+
+    <!-- B. Main traffic intersection -->
+    <div class="panel intersection-panel rise" style="--d:3">
+      <div class="panel-head">
+        <h2>Live intersection</h2>
+        <span class="phase-tag" id="phaseTag" data-tone="green">North–South GREEN</span>
+      </div>
+
+      <div class="intersection-wrap" id="intersectionWrap" data-tone="green">
+        <div class="intersection paused" id="intersection" data-ped="STOP" role="img" aria-label="Top view of a four-way road intersection at night with traffic signals, vehicles and pedestrian crossings">
+
+          <!-- City blocks (corners) -->
+          <div class="block tl">
+            <div class="lawn"></div>
+            <div class="bldg" style="left:22px;top:52px;width:128px;height:92px"><span class="vent" style="left:18px;top:16px"></span><span class="vent" style="right:20px;bottom:18px"></span></div>
+            <div class="bldg b2" style="left:30px;top:168px;width:78px;height:62px"></div>
+            <div class="tree" style="left:176px;top:30px"></div>
+            <div class="tree sm" style="left:140px;top:178px"></div>
+            <div class="compass" aria-hidden="true"><b>N</b><span></span></div>
+          </div>
+          <div class="block tr">
+            <div class="lawn"></div>
+            <div class="bldg b3" style="left:120px;top:60px;width:140px;height:110px"><span class="vent" style="left:22px;top:20px"></span><span class="vent" style="left:60px;top:20px"></span><span class="vent" style="right:22px;bottom:22px"></span></div>
+            <div class="tree" style="left:60px;top:150px"></div>
+            <div class="tree sm" style="left:220px;top:200px"></div>
+          </div>
+          <div class="block br">
+            <div class="lawn"></div>
+            <div class="bldg" style="left:118px;top:96px;width:146px;height:84px"><span class="vent" style="left:20px;top:18px"></span></div>
+            <div class="bldg b2" style="left:150px;top:200px;width:96px;height:64px"></div>
+            <div class="tree" style="left:56px;top:150px"></div>
+            <div class="tree sm" style="left:70px;top:226px"></div>
+          </div>
+          <div class="block bl">
+            <div class="lawn"></div>
+            <div class="bldg b3" style="left:26px;top:70px;width:110px;height:120px"><span class="vent" style="left:18px;top:18px"></span><span class="vent" style="right:18px;bottom:20px"></span></div>
+            <div class="tree" style="left:170px;top:120px"></div>
+            <div class="tree sm" style="left:46px;top:214px"></div>
+          </div>
+
+          <!-- Street lamps: warm light on the pavement -->
+          <div class="streetlight" style="left:120px;top:284px"></div>
+          <div class="streetlight" style="left:600px;top:436px"></div>
+          <div class="streetlight" style="left:436px;top:120px"></div>
+          <div class="streetlight" style="left:284px;top:600px"></div>
+
+          <!-- Road markings -->
+          <div class="centerline cl-n"></div>
+          <div class="centerline cl-s"></div>
+          <div class="centerline cl-e"></div>
+          <div class="centerline cl-w"></div>
+
+          <div class="crosswalk cw-n" data-tip="Zebra crossing (north arm)"></div>
+          <div class="crosswalk cw-s" data-tip="Zebra crossing (south arm)"></div>
+          <div class="crosswalk cw-e" data-tip="Zebra crossing (east arm)"></div>
+          <div class="crosswalk cw-w" data-tip="Zebra crossing (west arm)"></div>
+
+          <div class="stopline sl-n"></div>
+          <div class="stopline sl-s"></div>
+          <div class="stopline sl-e"></div>
+          <div class="stopline sl-w"></div>
+
+          <!-- Signal light spilling onto the road in front of each stop line -->
+          <div class="pool pool-n" id="pool-N" data-state="GREEN"></div>
+          <div class="pool pool-s" id="pool-S" data-state="GREEN"></div>
+          <div class="pool pool-e" id="pool-E" data-state="RED"></div>
+          <div class="pool pool-w" id="pool-W" data-state="RED"></div>
+
+          <!-- Animated flow overlays: visible only while a direction is GREEN -->
+          <div class="flow flow-n" id="flow-N"></div>
+          <div class="flow flow-s" id="flow-S"></div>
+          <div class="flow flow-e" id="flow-E"></div>
+          <div class="flow flow-w" id="flow-W"></div>
+
+          <!-- Moving objects (created by script.js) -->
+          <div class="layer" id="vehicleLayer"></div>
+          <div class="layer" id="pedLayer"></div>
+
+          <!-- Pedestrians waiting after a request -->
+          <div class="wait-peds" id="waitPeds">
+            <span class="wait-ped" style="left:275px;top:275px"></span>
+            <span class="wait-ped" style="left:435px;top:275px"></span>
+            <span class="wait-ped" style="left:435px;top:435px"></span>
+            <span class="wait-ped" style="left:275px;top:435px"></span>
+          </div>
+
+          <!-- Vehicle signal heads, one per approach (left-hand traffic, kerb side) -->
+          <div class="signal-head" id="sig-N" style="left:476px;top:180px" data-tip="North approach signal (southbound vehicles)" data-state="GREEN">
+            <span class="lamp red"></span><span class="lamp yellow"></span><span class="lamp green"></span><b>N</b>
+          </div>
+          <div class="signal-head" id="sig-S" style="left:220px;top:466px" data-tip="South approach signal (northbound vehicles)" data-state="GREEN">
+            <span class="lamp red"></span><span class="lamp yellow"></span><span class="lamp green"></span><b>S</b>
+          </div>
+          <div class="signal-head" id="sig-E" style="left:488px;top:446px" data-tip="East approach signal (westbound vehicles)" data-state="RED">
+            <span class="lamp red"></span><span class="lamp yellow"></span><span class="lamp green"></span><b>E</b>
+          </div>
+          <div class="signal-head" id="sig-W" style="left:206px;top:200px" data-tip="West approach signal (eastbound vehicles)" data-state="RED">
+            <span class="lamp red"></span><span class="lamp yellow"></span><span class="lamp green"></span><b>W</b>
+          </div>
+
+          <!-- Pedestrian signals, one per corner -->
+          <div class="ped-signal" style="left:250px;top:250px" data-tip="Pedestrian signal" data-state="STOP"><svg class="hand"><use href="#i-hand"/></svg><svg class="walk"><use href="#i-walk"/></svg></div>
+          <div class="ped-signal" style="left:448px;top:250px" data-tip="Pedestrian signal" data-state="STOP"><svg class="hand"><use href="#i-hand"/></svg><svg class="walk"><use href="#i-walk"/></svg></div>
+          <div class="ped-signal" style="left:448px;top:448px" data-tip="Pedestrian signal" data-state="STOP"><svg class="hand"><use href="#i-hand"/></svg><svg class="walk"><use href="#i-walk"/></svg></div>
+          <div class="ped-signal" style="left:250px;top:448px" data-tip="Pedestrian signal" data-state="STOP"><svg class="hand"><use href="#i-hand"/></svg><svg class="walk"><use href="#i-walk"/></svg></div>
+
+          <!-- Queue badges -->
+          <div class="q-badge" id="badge-N" style="left:440px;top:12px" data-tip="Vehicles waiting on the North approach"><b>N</b><span id="bq-N">0</span><em id="bh-N"></em></div>
+          <div class="q-badge" id="badge-S" style="left:200px;top:678px" data-tip="Vehicles waiting on the South approach"><b>S</b><span id="bq-S">0</span><em id="bh-S"></em></div>
+          <div class="q-badge" id="badge-E" style="left:560px;top:440px" data-tip="Vehicles waiting on the East approach"><b>E</b><span id="bq-E">0</span><em id="bh-E"></em></div>
+          <div class="q-badge" id="badge-W" style="left:12px;top:250px" data-tip="Vehicles waiting on the West approach"><b>W</b><span id="bq-W">0</span><em id="bh-W"></em></div>
+        </div>
+      </div>
+
+      <!-- Signal timing diagram: what each signal showed over the last 60 s -->
+      <div class="timing-diagram">
+        <div class="td-head"><span>Signal timing diagram</span><small>last 60 s of simulation · greens never overlap</small></div>
+        <canvas id="timingCanvas" role="img" aria-label="Signal timing diagram of the North–South, East–West and pedestrian signals over the last 60 seconds"></canvas>
+      </div>
+
+      <!-- Phase strip: the FSM cycle at a glance -->
+      <ol class="phase-strip" id="phaseStrip" aria-label="Signal phase sequence"></ol>
+      <p class="legend">
+        <span><i class="lg lg-green"></i>Go</span>
+        <span><i class="lg lg-yellow"></i>Clear the junction</span>
+        <span><i class="lg lg-red"></i>Stop</span>
+        <span><i class="lg lg-ped"></i>Pedestrians walk</span>
+        <span class="legend-note">Vehicles keep left and travel straight through.</span>
+      </p>
+    </div>
+
+    <div class="side-col">
+      <!-- C. Traffic signal information panel -->
+      <div class="panel info-panel rise" style="--d:4" data-tone="green">
+        <div class="panel-head"><h2>Traffic Signal Information</h2><span class="kicker" id="infoStateCode">NS_GREEN</span></div>
+        <div class="phase-hero">
+          <div class="phase-copy">
+            <div class="label">Current phase</div>
+            <div class="phase-name" id="infoPhase">North–South GREEN</div>
+          </div>
+          <div class="readout" data-tip="Time remaining in the current phase">
+            <div class="seg7" aria-hidden="true"><span class="ghost">88.8</span><span class="val" id="infoRemaining">12.0</span></div>
+            <span class="unit">sec</span>
+          </div>
+        </div>
+        <div class="progress" aria-hidden="true"><div id="phaseProgress"></div></div>
+        <p class="remaining-note" id="infoRemainingNote">Press Start to run the automatic cycle.</p>
+        <dl class="kv">
+          <dt>Active direction</dt><dd id="infoActive">North–South vehicles</dd>
+          <dt>Next phase</dt><dd id="infoNext">North–South YELLOW</dd>
+          <dt>North–South</dt><dd><span class="sig-word" id="infoNS">GREEN</span></dd>
+          <dt>East–West</dt><dd><span class="sig-word" id="infoEW">RED</span></dd>
+          <dt>Pedestrian</dt><dd><span class="sig-word" id="infoPed">STOP</span></dd>
+          <dt data-tip="R: which vehicle direction gets the next green after a pedestrian phase">Resume after walk</dt><dd id="infoResume">—</dd>
+        </dl>
+      </div>
+
+      <!-- Simulation controls -->
+      <div class="panel controls-panel rise" style="--d:5">
+        <div class="panel-head"><h2>Simulation Controls</h2><span class="kbd-hint"><kbd>Space</kbd><kbd>N</kbd><kbd>P</kbd></span></div>
+
+        <div class="btn-grid">
+          <button class="btn primary" id="btnStart" data-tip="Start from the initial state q₀ = NS_GREEN"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span>Start Simulation</span></button>
+          <button class="btn" id="btnPause" data-tip="Freeze timers, vehicles and pedestrians"><svg class="ic" aria-hidden="true"><use href="#i-pause"/></svg><span>Pause</span></button>
+          <button class="btn" id="btnResume" data-tip="Continue from the paused instant"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span>Resume</span></button>
+          <button class="btn danger" id="btnReset" data-tip="Restore the initial state, timers, queues and statistics"><svg class="ic" aria-hidden="true"><use href="#i-reset"/></svg><span>Reset</span></button>
+        </div>
+        <div class="btn-grid two">
+          <button class="btn accent" id="btnNext" data-tip="Ask δ for the next permitted state. Clearance intervals cannot be skipped."><svg class="ic" aria-hidden="true"><use href="#i-next"/></svg><span>Manual Next Phase</span></button>
+          <button class="btn ped" id="btnPed" data-tip="Store a pedestrian request P = 1; it is served at the next all-red"><svg class="ic" aria-hidden="true"><use href="#i-walk"/></svg><span id="btnPedLabel">Pedestrian Request</span></button>
+        </div>
+
+        <div class="control-grid">
+          <div class="control-row">
+            <span class="control-label">Mode</span>
+            <div class="seg" role="radiogroup" aria-label="Control mode">
+              <span class="seg-thumb" aria-hidden="true"></span>
+              <input type="radio" name="mode" id="modeAuto" value="auto" checked><label for="modeAuto" data-tip="Timers trigger transitions">Automatic</label>
+              <input type="radio" name="mode" id="modeManual" value="manual"><label for="modeManual" data-tip="Only the Next button triggers transitions">Manual</label>
+            </div>
+          </div>
+          <div class="control-row">
+            <span class="control-label">Speed</span>
+            <div class="seg" role="radiogroup" aria-label="Simulation speed">
+              <span class="seg-thumb" aria-hidden="true"></span>
+              <input type="radio" name="speed" id="speed1" value="1" checked><label for="speed1">1×</label>
+              <input type="radio" name="speed" id="speed2" value="2"><label for="speed2">2×</label>
+              <input type="radio" name="speed" id="speed4" value="4"><label for="speed4">4×</label>
+            </div>
+          </div>
+          <div class="control-row">
+            <label class="control-label" for="volumeSelect">Traffic</label>
+            <select id="volumeSelect" data-tip="Average gap between arrivals on each approach; every gap is randomly varied by ±55 %">
+              <option value="light">Light — 1 per 6.5 s</option>
+              <option value="normal" selected>Normal — 1 per 3.6 s</option>
+              <option value="heavy">Heavy — 1 per 2.1 s</option>
+            </select>
+          </div>
+          <div class="control-row">
+            <span class="control-label">Walkers</span>
+            <label class="switch" data-tip="Pedestrians press the button by themselves at random times">
+              <input type="checkbox" id="autoPedToggle"><span class="slider"></span><span>Random requests</span>
+            </label>
+          </div>
+        </div>
+
+        <details class="timings" open>
+          <summary>Signal timings <span>seconds</span></summary>
+          <form id="timingForm" novalidate>
+            <div class="timing-grid">
+              <label>Green <input type="number" id="tGreen" step="any" inputmode="decimal" value="12"><small class="err" id="err-green"></small></label>
+              <label>Yellow <input type="number" id="tYellow" step="any" inputmode="decimal" value="3"><small class="err" id="err-yellow"></small></label>
+              <label>All-red <input type="number" id="tAllRed" step="any" inputmode="decimal" value="2"><small class="err" id="err-allRed"></small></label>
+              <label>Walk <input type="number" id="tPedWalk" step="any" inputmode="decimal" value="8"><small class="err" id="err-pedWalk"></small></label>
+              <label>Ped clear <input type="number" id="tPedClear" step="any" inputmode="decimal" value="3"><small class="err" id="err-pedClear"></small></label>
+            </div>
+            <div class="btn-grid two">
+              <button type="submit" class="btn" id="btnApplyTimings">Apply timings</button>
+              <button type="button" class="btn ghost" id="btnDefaultTimings">Restore defaults</button>
+            </div>
+            <p class="hint" id="timingStatus">New values take effect from the next phase, so the running phase is never cut short.</p>
+          </form>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== Monitor + Stats + Log ===================== -->
+  <section class="ops-grid">
+
+    <!-- 9. Live Safety and Logic Monitor -->
+    <div class="panel monitor-panel reveal" id="monitor">
+      <div class="panel-head"><h2>Live Safety and Logic Monitor</h2></div>
+      <div class="bool-row">
+        <div class="bool" id="monNS" data-tip="NS = 1 while North–South holds the right of way (GREEN or YELLOW)"><span>NS</span><b>1</b></div>
+        <div class="bool" id="monEW" data-tip="EW = 1 while East–West holds the right of way (GREEN or YELLOW)"><span>EW</span><b>0</b></div>
+        <div class="bool" id="monPED" data-tip="PED = 1 while pedestrians have WALK"><span>PED</span><b>0</b></div>
+        <div class="safe-result safe" id="monResult">SAFE</div>
+      </div>
+      <div class="expr" id="monExpr">SAFE = ¬(NS ∧ EW) ∧ ¬(NS ∧ PED) ∧ ¬(EW ∧ PED)</div>
+      <dl class="kv">
+        <dt>Active movement set</dt><dd class="mono" id="monSet">A = {NS}</dd>
+        <dt>FSM state</dt><dd class="mono" id="monState">NS_GREEN</dd>
+        <dt>Next permitted state</dt><dd class="mono" id="monNext">NS_YELLOW</dd>
+        <dt>Traffic conflict?</dt><dd id="monConflict">No</dd>
+      </dl>
+      <div class="guard-box">
+        <div class="guard-title">Last transition guard check <span id="monGuardWhen" class="muted"></span></div>
+        <ul class="guard-list" id="monGuard"><li class="muted">No transition checked yet.</li></ul>
+      </div>
+      <div class="blocked-box" id="monBlocked" role="status" aria-live="polite">No unsafe transition attempted.</div>
+
+      <div class="safety-test">
+        <div class="guard-title"><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg>Safety test — try to break the rules</div>
+        <div class="test-row">
+          <select id="testTarget" aria-label="Target state for a forced jump"></select>
+          <button class="btn small" id="btnTestJump" data-tip="Ask the guard whether the signal may jump straight to this state">Attempt jump</button>
+        </div>
+        <div class="test-row">
+          <select id="testVector" aria-label="Movement combination to force on">
+            <option value="1,1,0">NS + EW green together</option>
+            <option value="1,0,1">NS green + pedestrians walk</option>
+            <option value="0,1,1">EW green + pedestrians walk</option>
+            <option value="1,1,1">Everything at once</option>
+          </select>
+          <button class="btn small" id="btnTestVector" data-tip="Evaluate SAFE for this combination and try to activate it">Try to activate</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 7. Traffic statistics dashboard -->
+    <div class="panel stats-panel reveal" style="--d:1" id="stats">
+      <div class="panel-head"><h2>Traffic statistics</h2><span class="density-tag" id="densityLabel" data-level="Low">Density: Low</span></div>
+      <div class="tiles">
+        <div class="tile"><span>Vehicles generated</span><b id="stGenerated">0</b></div>
+        <div class="tile"><span>Vehicles passed</span><b id="stPassed">0</b></div>
+        <div class="tile"><span>Waiting now</span><b id="stWaiting">0</b></div>
+        <div class="tile"><span>Max queue length</span><b id="stMaxQueue">0</b><small id="stMaxQueueWhere"></small></div>
+        <div class="tile"><span>Signal cycles completed</span><b id="stCycles">0</b></div>
+        <div class="tile"><span>Pedestrian requests served</span><b id="stPedServed">0</b><small id="stPedRequested">0 requested</small></div>
+        <div class="tile"><span>Average stopped time</span><b id="stAvgWait">0.0 s</b></div>
+        <div class="tile"><span>Throughput</span><b id="stThroughput">0</b><small>vehicles / min</small></div>
+      </div>
+      <div class="sub-title">Queue length per approach</div>
+      <div class="qbars">
+        <div class="qbar"><span>North</span><div class="track"><div class="fill" id="qbar-N"></div></div><b id="qcount-N">0</b></div>
+        <div class="qbar"><span>South</span><div class="track"><div class="fill" id="qbar-S"></div></div><b id="qcount-S">0</b></div>
+        <div class="qbar"><span>East</span><div class="track"><div class="fill" id="qbar-E"></div></div><b id="qcount-E">0</b></div>
+        <div class="qbar"><span>West</span><div class="track"><div class="fill" id="qbar-W"></div></div><b id="qcount-W">0</b></div>
+      </div>
+      <div class="sub-title">Total waiting vehicles, last 60 s of simulation <span class="muted" id="historyMax"></span></div>
+      <div class="history" id="historyChart" aria-label="Bar chart of waiting vehicles over time"></div>
+      <p class="hint">Blocked unsafe or premature requests: <b id="stBlocked">0</b> · Transitions taken: <b id="stTransitions">0</b></p>
+    </div>
+
+    <!-- 10. Event log -->
+    <div class="panel log-panel reveal" style="--d:2" id="log">
+      <div class="panel-head"><h2>Event log</h2><span class="muted" id="logCount">0 events</span><button class="btn small ghost" id="btnClearLog">Clear Log</button></div>
+      <ol class="event-log" id="eventLog" aria-live="polite"></ol>
+    </div>
+  </section>
+
+  <!-- ===================== 8. DISCRETE MATHEMATICS PANEL ===================== -->
+  <section id="math" class="math-section">
+    <div class="section-title reveal">
+      <h2>Discrete Mathematics Concepts Used in Traffic Light Simulation</h2>
+      <p>Every diagram and value below is generated from the same JavaScript objects that drive the simulator, and updates live.</p>
+      <div class="lane-rule" aria-hidden="true"></div>
+    </div>
+
+    <!-- A. FSM -->
+    <article class="panel math-card wide reveal" id="fsmCard">
+      <div class="card-head"><span class="plate">A</span><h3>Finite State Machine (FSM)</h3></div>
+      <div class="fsm-layout">
+        <div>
+          <p>The controller is a <b>Moore machine</b> <span class="mono">(Q, Σ, δ, λ, q₀)</span>: it is always in exactly one state, and each state fixes the lights.</p>
+          <ul class="defs mono">
+            <li>Q = {NS_GREEN, NS_YELLOW, ALL_RED_AFTER_NS, EW_GREEN, EW_YELLOW, ALL_RED_AFTER_EW, PED_WALK, PED_CLEARANCE}</li>
+            <li>q₀ = NS_GREEN &nbsp;(initial state)</li>
+            <li>Σ = {T} &nbsp;T = "phase finished" (timer expired, or Next pressed in manual mode)</li>
+            <li>Memory: P ∈ {0,1} pedestrian request pending · R ∈ {NS, EW} direction to resume after a walk</li>
+            <li>δ : Q × Σ × P × R → Q &nbsp;·&nbsp; λ : Q → (NS signal, EW signal, pedestrian signal)</li>
+          </ul>
+          <p><b>Next-state selection:</b> when T occurs the program evaluates the guard of every outgoing edge of the current state. Exactly one guard is true (checked by the self-test below), so the machine is deterministic.</p>
+          <div class="live-line">Current state <b class="mono" id="fsmCurrent">NS_GREEN</b> <span class="arrow">→</span> next <b class="mono" id="fsmNext">NS_YELLOW</b></div>
+        </div>
+        <div class="fsm-figure">
+          <svg id="fsmDiagram" viewBox="0 0 920 500" role="img" aria-label="State transition diagram of the traffic signal FSM"></svg>
+          <p class="legend small">
+            <span><i class="lg lg-current"></i>current state</span>
+            <span><i class="lg lg-next"></i>next permitted transition</span>
+            <span><i class="lg lg-taken"></i>last transition taken</span>
+          </p>
+        </div>
+      </div>
+      <div class="scroll">
+        <table class="data-table" id="transitionTable">
+          <thead><tr><th>Edge</th><th>From state</th><th>Condition (guard)</th><th>To state</th><th>Memory update</th></tr></thead>
+          <tbody id="transitionRows"></tbody>
+        </table>
+      </div>
+    </article>
+
+    <div class="math-grid">
+      <!-- B. Graph theory -->
+      <article class="panel math-card reveal">
+        <div class="card-head"><span class="plate">B</span><h3>Graph Theory</h3></div>
+        <p><b>State graph</b> G = (V, E) is a <i>directed</i> graph: V = Q (the 8 states) and E = the permitted transitions drawn in the FSM diagram above. |V| = <b id="gV">8</b>, |E| = <b id="gE">11</b>.</p>
+        <div class="scroll">
+          <table class="data-table compact">
+            <thead><tr><th>Vertex</th><th>Out-neighbours</th><th>in°</th><th>out°</th></tr></thead>
+            <tbody id="degreeRows"></tbody>
+          </table>
+        </div>
+        <p class="small-text">Walk taken by the simulator so far (a path in G): <span class="mono" id="walkPath">NS_GREEN</span></p>
+        <hr>
+        <p><b>Conflict graph</b> on M = {NS, EW, PED}: an <i>undirected</i> edge joins two movements that must never run together. Lit nodes are in the active set A right now.</p>
+        <div class="conflict-wrap">
+          <svg id="conflictGraph" viewBox="0 0 300 236" role="img" aria-label="Conflict graph of movements NS, EW and PED"></svg>
+          <div class="small-text">
+            <p>The graph is the complete graph <b>K₃</b>. A safe active set must be an <b>independent set</b> (no edge inside it), so at most one movement can be active.</p>
+            <p><b>Graph colouring:</b> χ(K₃) = 3, so at least 3 separate service phases are needed — exactly NS_GREEN, EW_GREEN and PED_WALK.</p>
+          </div>
+        </div>
+      </article>
+
+      <!-- C. Set theory -->
+      <article class="panel math-card reveal" style="--d:1">
+        <div class="card-head"><span class="plate">C</span><h3>Set Theory</h3></div>
+        <p>Sets give an exact answer to "who may move?" and "who is waiting?". Values are read from the running simulation.</p>
+        <div class="sets mono" id="setsLive"></div>
+        <p class="small-text">A ∈ 𝒫(M), the power set of M (2³ = 8 subsets). Only 4 subsets are safe: ∅, {NS}, {EW}, {PED}.</p>
+      </article>
+
+      <!-- D. Relations -->
+      <article class="panel math-card reveal">
+        <div class="card-head"><span class="plate">D</span><h3>Relations</h3></div>
+        <p>The conflict relation C ⊆ M × M contains an ordered pair (a, b) when movement a must not run while b runs.</p>
+        <div class="rel-layout">
+          <div class="scroll">
+            <table class="data-table compact">
+              <thead><tr><th>#</th><th>(a, b) ∈ C</th><th>Meaning</th></tr></thead>
+              <tbody id="relationRows"></tbody>
+            </table>
+          </div>
+          <div>
+            <div class="small-text">Relation matrix M<sub>C</sub></div>
+            <table class="matrix" id="relationMatrix"></table>
+          </div>
+        </div>
+        <ul class="checks" id="relProps"></ul>
+        <p class="small-text"><b>Why it matters:</b> because C is symmetric we only need to store "NS conflicts with EW" once in meaning; because it is irreflexive a movement never blocks itself, so North and South vehicles (both NS) can share a green.</p>
+        <div class="live-line mono" id="relLive">A × A ∩ C = ∅ ✓</div>
+      </article>
+
+      <!-- E. Boolean algebra -->
+      <article class="panel math-card reveal" style="--d:1">
+        <div class="card-head"><span class="plate">E</span><h3>Boolean Algebra and Logical Expressions</h3></div>
+        <p class="mono formula">SAFE = ¬(NS ∧ EW) ∧ ¬(NS ∧ PED) ∧ ¬(EW ∧ PED)</p>
+        <p>In words: <i>"North–South and East–West are not both allowed, and pedestrians are not allowed together with either of them."</i> The same expression is the <span class="mono">evaluateSafety()</span> function the engine calls before every transition.</p>
+        <div class="scroll">
+          <table class="data-table truth" id="truthTable">
+            <thead><tr><th>NS</th><th>EW</th><th>PED</th><th>NS∧EW</th><th>NS∧PED</th><th>EW∧PED</th><th>SAFE</th><th>Meaning</th></tr></thead>
+            <tbody id="truthBody"></tbody>
+          </table>
+        </div>
+        <p class="small-text">The marked row matches the live signals. Click any row, or flip the switches, to evaluate it.</p>
+        <div class="evaluator">
+          <button class="bit-toggle" id="evNS" aria-pressed="false">NS = 0</button>
+          <button class="bit-toggle" id="evEW" aria-pressed="false">EW = 0</button>
+          <button class="bit-toggle" id="evPED" aria-pressed="false">PED = 0</button>
+          <span class="safe-result safe" id="evResult">SAFE</span>
+        </div>
+        <div class="expr" id="evExpr"></div>
+      </article>
+
+      <!-- F. Functions -->
+      <article class="panel math-card reveal">
+        <div class="card-head"><span class="plate">F</span><h3>Functions</h3></div>
+        <p>A function maps every input to exactly one output. Three functions run the controller:</p>
+        <ul class="defs mono">
+          <li>δ(currentState, input) = nextState</li>
+          <li>λ(state) = (NS light, EW light, pedestrian light)</li>
+          <li>α(state) = A ⊆ M (active movements)</li>
+        </ul>
+        <div class="func-live">
+          <div><span>Last transition</span><b class="mono" id="funcLast">—</b></div>
+          <div><span>Next transition</span><b class="mono" id="funcNext">—</b></div>
+          <div><span>Output λ(q)</span><b class="mono" id="funcLambda">—</b></div>
+          <div><span>Active set α(q)</span><b class="mono" id="funcAlpha">—</b></div>
+          <div><span>Composition</span><b class="mono" id="funcCompose">—</b></div>
+        </div>
+        <div class="sub-title">Recent values of δ</div>
+        <ol class="func-history mono" id="funcHistory"><li class="muted">No transitions yet.</li></ol>
+      </article>
+
+      <!-- Self verification -->
+      <article class="panel math-card reveal" style="--d:1">
+        <div class="card-head"><span class="plate ok">✓</span><h3>Self-verification</h3></div>
+        <p>These checks run when the page loads and prove that the code obeys the mathematics. They are computed by the program, not typed in.</p>
+        <ul class="checks" id="selfCheckList"></ul>
+      </article>
+    </div>
+  </section>
+
+  <!-- ===================== 11. EDUCATIONAL SECTION ===================== -->
+  <section id="learn" class="learn-section">
+    <div class="section-title reveal">
+      <h2>How Discrete Mathematics Controls a Traffic Signal</h2>
+      <p>A plain-language walk-through for a second-year CSE presentation.</p>
+      <div class="lane-rule" aria-hidden="true"></div>
+    </div>
+
+    <div class="panel learn-intro reveal">
+      <h3>The whole system in six steps</h3>
+      <ol class="steps">
+        <li><b>List every situation.</b> The signal can only be in one of 8 states (set Q). Nothing else is possible.</li>
+        <li><b>Say who may move in each state.</b> The output function λ gives the three lights; from them we get the Boolean values NS, EW, PED and the active set A.</li>
+        <li><b>Write down what must never happen.</b> The conflict relation C lists the movements that cannot run together.</li>
+        <li><b>Turn the rule into logic.</b> SAFE = ¬(NS∧EW) ∧ ¬(NS∧PED) ∧ ¬(EW∧PED) must be 1 in every state.</li>
+        <li><b>Decide the next state with a function.</b> When a phase finishes, δ picks exactly one next state, using the pedestrian request P and the resume direction R.</li>
+        <li><b>Check before switching.</b> Before any change the guard confirms: the edge exists in the state graph, the new state is SAFE, and no conflicting movement takes over directly without a yellow / all-red clearance in between.</li>
+      </ol>
+    </div>
+
+    <div class="learn-grid">
+      <details class="panel concept reveal" open>
+        <summary><span class="plate">A</span>Finite State Machine</summary>
+        <dl>
+          <dt>Definition</dt><dd>A model with a finite set of states Q, an input alphabet Σ, a transition function δ, a start state q₀ and (for a Moore machine) an output function λ. The machine is in exactly one state at a time.</dd>
+          <dt>Where it is used</dt><dd>The whole signal controller. <span class="mono">TRANSITIONS</span> in script.js is the edge list; <span class="mono">delta()</span> chooses the next state.</dd>
+          <dt>Traffic example</dt><dd><span class="mono">δ(NS_GREEN, T) = NS_YELLOW</span>: when the green timer expires the N–S light turns yellow.</dd>
+          <dt>Why it matters</dt><dd>Because the states are finite we can list and test every behaviour. There is no hidden situation the controller has not been designed for.</dd>
+        </dl>
+      </details>
+
+      <details class="panel concept reveal" style="--d:1" open>
+        <summary><span class="plate">B</span>Graph Theory</summary>
+        <dl>
+          <dt>Definition</dt><dd>A graph G = (V, E) is a set of vertices joined by edges. In a directed graph every edge has a direction.</dd>
+          <dt>Where it is used</dt><dd>(1) The state graph: vertices are states, directed edges are permitted transitions. (2) The conflict graph: vertices are movements, an edge means "conflict".</dd>
+          <dt>Traffic example</dt><dd>There is no edge NS_YELLOW → EW_GREEN, so that jump is impossible; every route from NS to EW passes through ALL_RED_AFTER_NS.</dd>
+          <dt>Why it matters</dt><dd>Reachability shows every state can occur (no dead code); the cycle NS → EW → NS is the signal cycle; colouring the conflict graph K₃ with 3 colours proves 3 service phases are the minimum.</dd>
+        </dl>
+      </details>
+
+      <details class="panel concept reveal" style="--d:2" open>
+        <summary><span class="plate">C</span>Set Theory</summary>
+        <dl>
+          <dt>Definition</dt><dd>A set is a well-defined collection of distinct objects, e.g. M = {NS, EW, PED}.</dd>
+          <dt>Where it is used</dt><dd>M (all movements), Q (all states), A (active movements now), and V<sub>N</sub>, V<sub>S</sub>, V<sub>E</sub>, V<sub>W</sub> (vehicles waiting on each approach).</dd>
+          <dt>Traffic example</dt><dd>During EW_GREEN, A = {EW} and the complement M \ A = {NS, PED} must stop. Total waiting = |V<sub>N</sub> ∪ V<sub>S</sub> ∪ V<sub>E</sub> ∪ V<sub>W</sub>| (the sets are disjoint, so the sizes simply add).</dd>
+          <dt>Why it matters</dt><dd>Sets turn vague sentences ("only one direction moves") into precise, checkable statements (A ⊆ M and |A| ≤ 1).</dd>
+        </dl>
+      </details>
+
+      <details class="panel concept reveal" open>
+        <summary><span class="plate">D</span>Relations</summary>
+        <dl>
+          <dt>Definition</dt><dd>A relation on a set M is a subset of M × M. It can be symmetric, reflexive / irreflexive, transitive, and so on.</dd>
+          <dt>Where it is used</dt><dd>The conflict relation C = {(NS,EW), (EW,NS), (NS,PED), (PED,NS), (EW,PED), (PED,EW)}.</dd>
+          <dt>Traffic example</dt><dd>(NS, EW) ∈ C, so North–South and East–West can never be green together.</dd>
+          <dt>Why it matters</dt><dd>Symmetric: if NS conflicts with EW then EW conflicts with NS. Irreflexive: NS does not conflict with itself, so North and South traffic share a phase. Not transitive: NS C EW and EW C NS, but not NS C NS.</dd>
+        </dl>
+      </details>
+
+      <details class="panel concept reveal" style="--d:1" open>
+        <summary><span class="plate">E</span>Boolean Algebra</summary>
+        <dl>
+          <dt>Definition</dt><dd>Algebra on the values 0 and 1 with AND (∧), OR (∨) and NOT (¬). A truth table lists the result for all 2ⁿ inputs.</dd>
+          <dt>Where it is used</dt><dd>The safety expression SAFE and the edge guards such as T ∧ ¬P.</dd>
+          <dt>Traffic example</dt><dd>NS = 1, EW = 0, PED = 0 → SAFE = ¬0 ∧ ¬0 ∧ ¬0 = 1. NS = 1, EW = 1 → ¬(1∧1) = 0 → UNSAFE, so the change is refused.</dd>
+          <dt>Why it matters</dt><dd>A computer can evaluate it instantly before each change, and the 8-row truth table proves the rule correct for every possible input. SAFE is 1 exactly when NS + EW + PED ≤ 1.</dd>
+        </dl>
+      </details>
+
+      <details class="panel concept reveal" style="--d:2" open>
+        <summary><span class="plate">F</span>Functions</summary>
+        <dl>
+          <dt>Definition</dt><dd>A function f : X → Y assigns to each x in X exactly one y in Y.</dd>
+          <dt>Where it is used</dt><dd>δ(currentState, input) = nextState; λ(state) = lights; α(state) = active set.</dd>
+          <dt>Traffic example</dt><dd>δ(ALL_RED_AFTER_EW, T) = PED_WALK when P = 1, and NS_GREEN when P = 0. After the walk, δ(PED_CLEARANCE, T) = NS_GREEN because R = NS was remembered.</dd>
+          <dt>Why it matters</dt><dd>"Exactly one output" means the controller is deterministic: it can never be unsure which light comes next.</dd>
+        </dl>
+      </details>
+    </div>
+  </section>
+</main>
+
+<footer class="app-footer">
+  <div class="lane-rule" aria-hidden="true"></div>
+  <p>Educational simulator for a Discrete Mathematics project — not a certified traffic-control system for real roads.</p>
+</footer>
+
+<script src="script.js"></script>
+</body>
+</html>

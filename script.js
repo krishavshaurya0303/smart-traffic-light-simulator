@@ -1,0 +1,1993 @@
+'use strict';
+/* =====================================================================
+ * Smart Traffic Light Simulator — An Application of Discrete Mathematics
+ * script.js : simulation logic + UI rendering (plain JavaScript, no libraries)
+ *
+ * File layout
+ *   1. Mathematical model   sets M and Q, relation C, output function λ, edge set E
+ *   2. Safety logic         Boolean formula SAFE, relation helpers, transition guard
+ *   3. Finite state machine transition function δ
+ *   4. Configuration        timings, geometry, initial simulation state
+ *   5. Engine               one animation loop, phase changes, user controls
+ *   6. Vehicles             arrivals, queues, car-following, release at the stop line
+ *   7. Pedestrians          walkers on the zebra crossings
+ *   8. Statistics & log
+ *   9. UI rendering         reads the state, never changes it
+ *  10. Static builders      FSM diagram, conflict graph, tables, truth table
+ *  11. Self-verification    proves the code matches the mathematics
+ *  12. Event binding & start-up
+ *
+ * Rule followed everywhere: simulation logic (sections 1–8) never touches the
+ * DOM, and rendering (section 9) never changes the simulation.
+ * ===================================================================== */
+
+/* =====================================================================
+ * 1. MATHEMATICAL MODEL
+ * ===================================================================== */
+
+/** M — the set of traffic movements. */
+const MOVEMENTS = Object.freeze(['NS', 'EW', 'PED']);
+
+const MOVEMENT_LABEL = Object.freeze({
+  NS: 'North–South vehicles',
+  EW: 'East–West vehicles',
+  PED: 'Pedestrians',
+});
+
+/** C ⊆ M × M — the conflict relation: (a, b) ∈ C means a must not run while b runs. */
+const CONFLICT_RELATION = Object.freeze([
+  ['NS', 'EW'], ['EW', 'NS'],
+  ['NS', 'PED'], ['PED', 'NS'],
+  ['EW', 'PED'], ['PED', 'EW'],
+]);
+
+/**
+ * Q — the finite set of states. Each state carries:
+ *   signals : the output function λ(q) = (NS light, EW light, pedestrian light)
+ *   timing  : which configured duration the state lasts
+ *   kind    : 'service' (somebody may move) or 'clearance' (protected interval
+ *             that can never be shortened, in either mode)
+ */
+const STATES = Object.freeze({
+  NS_GREEN:         { name: 'North–South GREEN',             signals: { NS: 'GREEN',  EW: 'RED',    PED: 'STOP' },      timing: 'green',    kind: 'service',   tone: 'green' },
+  NS_YELLOW:        { name: 'North–South YELLOW',            signals: { NS: 'YELLOW', EW: 'RED',    PED: 'STOP' },      timing: 'yellow',   kind: 'clearance', tone: 'yellow' },
+  ALL_RED_AFTER_NS: { name: 'All-Red Clearance (after N–S)', signals: { NS: 'RED',    EW: 'RED',    PED: 'STOP' },      timing: 'allRed',   kind: 'clearance', tone: 'red' },
+  EW_GREEN:         { name: 'East–West GREEN',               signals: { NS: 'RED',    EW: 'GREEN',  PED: 'STOP' },      timing: 'green',    kind: 'service',   tone: 'green' },
+  EW_YELLOW:        { name: 'East–West YELLOW',              signals: { NS: 'RED',    EW: 'YELLOW', PED: 'STOP' },      timing: 'yellow',   kind: 'clearance', tone: 'yellow' },
+  ALL_RED_AFTER_EW: { name: 'All-Red Clearance (after E–W)', signals: { NS: 'RED',    EW: 'RED',    PED: 'STOP' },      timing: 'allRed',   kind: 'clearance', tone: 'red' },
+  PED_WALK:         { name: 'Pedestrian WALK',               signals: { NS: 'RED',    EW: 'RED',    PED: 'WALK' },      timing: 'pedWalk',  kind: 'service',   tone: 'ped' },
+  PED_CLEARANCE:    { name: 'Pedestrian Clearance',          signals: { NS: 'RED',    EW: 'RED',    PED: 'CLEARANCE' }, timing: 'pedClear', kind: 'clearance', tone: 'pedclear' },
+});
+
+const STATE_IDS = Object.freeze(Object.keys(STATES));
+const INITIAL_STATE = 'NS_GREEN'; // q₀
+
+/**
+ * E — the permitted transitions (edges of the directed state graph).
+ * The input symbol is T = "current phase finished" (timer expired in automatic
+ * mode, Next pressed in manual mode). Guards read two memory bits:
+ *   P — a pedestrian request is pending (0/1)
+ *   R — which vehicle direction resumes after a pedestrian phase (NS/EW)
+ * δ is computed FROM this table and the FSM diagram is drawn FROM this table,
+ * so the picture and the logic cannot disagree.
+ */
+const TRANSITIONS = Object.freeze([
+  { id: 't1',  from: 'NS_GREEN',         to: 'NS_YELLOW',        label: 'T',      cond: 'green time over',                          guard: () => true },
+  { id: 't2',  from: 'NS_YELLOW',        to: 'ALL_RED_AFTER_NS', label: 'T',      cond: 'yellow time over',                         guard: () => true },
+  { id: 't3',  from: 'ALL_RED_AFTER_NS', to: 'EW_GREEN',         label: 'T ∧ ¬P', cond: 'all-red over, no pedestrian waiting',     guard: c => !c.P },
+  { id: 't4',  from: 'ALL_RED_AFTER_NS', to: 'PED_WALK',         label: 'T ∧ P',  cond: 'all-red over, pedestrian waiting',        guard: c => c.P,
+    effect: 'P := 0, R := EW', short: 'R:=EW', apply: s => { s.P = false; s.R = 'EW'; } },
+  { id: 't5',  from: 'EW_GREEN',         to: 'EW_YELLOW',        label: 'T',      cond: 'green time over',                          guard: () => true },
+  { id: 't6',  from: 'EW_YELLOW',        to: 'ALL_RED_AFTER_EW', label: 'T',      cond: 'yellow time over',                         guard: () => true },
+  { id: 't7',  from: 'ALL_RED_AFTER_EW', to: 'NS_GREEN',         label: 'T ∧ ¬P', cond: 'all-red over, no pedestrian waiting',     guard: c => !c.P },
+  { id: 't8',  from: 'ALL_RED_AFTER_EW', to: 'PED_WALK',         label: 'T ∧ P',  cond: 'all-red over, pedestrian waiting',        guard: c => c.P,
+    effect: 'P := 0, R := NS', short: 'R:=NS', apply: s => { s.P = false; s.R = 'NS'; } },
+  { id: 't9',  from: 'PED_WALK',         to: 'PED_CLEARANCE',    label: 'T',      cond: 'walk time over',                           guard: () => true },
+  { id: 't10', from: 'PED_CLEARANCE',    to: 'EW_GREEN',         label: 'T ∧ R=EW', cond: 'clearance over, resume East–West',       guard: c => c.R === 'EW',
+    effect: 'R := none', apply: s => { s.R = null; } },
+  { id: 't11', from: 'PED_CLEARANCE',    to: 'NS_GREEN',         label: 'T ∧ R=NS', cond: 'clearance over, resume North–South',     guard: c => c.R === 'NS',
+    effect: 'R := none', apply: s => { s.R = null; } },
+]);
+
+/* =====================================================================
+ * 2. SAFETY LOGIC — Boolean algebra + relations
+ * ===================================================================== */
+
+/**
+ * Converts the three lights into Boolean variables.
+ * A movement is 1 while it holds the right of way: vehicle light GREEN or
+ * YELLOW (yellow = vehicles already inside may finish), pedestrian light WALK.
+ */
+function movementPermissions(signals) {
+  return {
+    NS: signals.NS === 'GREEN' || signals.NS === 'YELLOW' ? 1 : 0,
+    EW: signals.EW === 'GREEN' || signals.EW === 'YELLOW' ? 1 : 0,
+    PED: signals.PED === 'WALK' ? 1 : 0,
+  };
+}
+
+/** β ∘ λ : the Boolean vector of a state. */
+function bitsOf(state) {
+  return movementPermissions(STATES[state].signals);
+}
+
+/**
+ * SAFE = ¬(NS ∧ EW) ∧ ¬(NS ∧ PED) ∧ ¬(EW ∧ PED)
+ * This exact expression is evaluated before every transition.
+ */
+function evaluateSafety(NS, EW, PED) {
+  return !(NS && EW) && !(NS && PED) && !(EW && PED);
+}
+
+/** α : the active movement set A = { m ∈ M : m = 1 }. */
+function activeSetOf(bits) {
+  return MOVEMENTS.filter(m => bits[m] === 1);
+}
+
+/** Is (a, b) ∈ C ? */
+function inConflict(a, b) {
+  return CONFLICT_RELATION.some(([x, y]) => x === a && y === b);
+}
+
+/** Conflicting pairs inside one set (each unordered pair reported once). */
+function conflictingPairsWithin(set) {
+  const pairs = [];
+  for (let i = 0; i < set.length; i++) {
+    for (let j = i + 1; j < set.length; j++) {
+      if (inConflict(set[i], set[j])) pairs.push([set[i], set[j]]);
+    }
+  }
+  return pairs;
+}
+
+/** Conflicting pairs (a, b) with a in setA and b in setB. */
+function conflictingPairsBetween(setA, setB) {
+  const pairs = [];
+  for (const a of setA) for (const b of setB) if (inConflict(a, b)) pairs.push([a, b]);
+  return pairs;
+}
+
+/** Relation properties (used by the Relations panel and the self-test). */
+function isSymmetric(rel) {
+  return rel.every(([a, b]) => rel.some(([x, y]) => x === b && y === a));
+}
+function isIrreflexive(rel, domain) {
+  return domain.every(a => !rel.some(([x, y]) => x === a && y === a));
+}
+function findTransitivityCounterexample(rel) {
+  for (const [a, b] of rel) {
+    for (const [c, d] of rel) {
+      if (b === c && !rel.some(([x, y]) => x === a && y === d)) return [a, b, d];
+    }
+  }
+  return null;
+}
+
+/**
+ * The transition guard. A change from → to is allowed only if
+ *   1. (from, to) is an edge of the state graph,
+ *   2. SAFE(λ(to)) = 1,
+ *   3. no conflicting movement takes over directly (a clearance state with
+ *      A = ∅ must sit between two conflicting movements).
+ * Automatic mode, manual mode and the safety tests all call this function.
+ */
+function checkTransitionSafety(from, to) {
+  const checks = [];
+  const edge = TRANSITIONS.find(t => t.from === from && t.to === to);
+  checks.push({
+    name: `(${from}, ${to}) ∈ E — the edge exists in the state graph`,
+    pass: Boolean(edge),
+    detail: `There is no edge ${from} → ${to} in the state graph.`,
+  });
+  const bTo = bitsOf(to);
+  const safe = evaluateSafety(bTo.NS, bTo.EW, bTo.PED);
+  checks.push({
+    name: `SAFE(${bTo.NS}, ${bTo.EW}, ${bTo.PED}) = ${safe ? 1 : 0} for the target state`,
+    pass: safe,
+    detail: `The target state would make SAFE = 0.`,
+  });
+  const aFrom = activeSetOf(bitsOf(from));
+  const aTo = activeSetOf(bTo);
+  const direct = conflictingPairsBetween(aFrom, aTo);
+  checks.push({
+    name: `No direct hand-over between conflicting movements: ${fmtSet(aFrom)} → ${fmtSet(aTo)}`,
+    pass: direct.length === 0,
+    detail: `${fmtSet(aFrom)} → ${fmtSet(aTo)} skips the yellow / all-red clearance: ${direct.map(fmtPair).join(', ')} ∈ C.`,
+  });
+  return { ok: checks.every(c => c.pass), checks };
+}
+
+/* =====================================================================
+ * 3. FINITE STATE MACHINE — the transition function δ
+ * ===================================================================== */
+
+/** The memory bits the guards read. */
+function currentInputs() {
+  return { P: sim.P, R: sim.R };
+}
+
+/**
+ * δ(state, T) with memory (P, R): returns the unique enabled edge, or null.
+ * A pure function — it reads the edge table and changes nothing.
+ */
+function delta(state, inputs) {
+  const enabled = TRANSITIONS.filter(t => t.from === state && t.guard(inputs));
+  return enabled.length === 1 ? enabled[0] : null;
+}
+
+/* =====================================================================
+ * 4. CONFIGURATION & SIMULATION STATE
+ * ===================================================================== */
+
+const DEFAULT_TIMINGS = Object.freeze({ green: 12, yellow: 3, allRed: 2, pedWalk: 8, pedClear: 3 });
+
+const TIMING_FIELDS = Object.freeze([
+  { key: 'green',    inputId: 'tGreen',    label: 'Green',                min: 5, max: 60 },
+  { key: 'yellow',   inputId: 'tYellow',   label: 'Yellow',               min: 2, max: 10 },
+  { key: 'allRed',   inputId: 'tAllRed',   label: 'All-Red',              min: 1, max: 10 },
+  { key: 'pedWalk',  inputId: 'tPedWalk',  label: 'Pedestrian Walk',      min: 4, max: 60 },
+  { key: 'pedClear', inputId: 'tPedClear', label: 'Pedestrian Clearance', min: 2, max: 20 },
+]);
+
+/** User settings survive a Reset; everything in `sim` does not. */
+const settings = {
+  timings: { ...DEFAULT_TIMINGS },
+  mode: 'auto',      // 'auto' | 'manual'
+  speed: 1,          // 1 | 2 | 4
+  volume: 'normal',  // 'light' | 'normal' | 'heavy'
+  autoPed: false,
+};
+
+/* Road geometry, in the 720 × 720 drawing of the intersection.
+ * Every approach measures distance d along its own lane from an off-screen
+ * spawn point; the stop line is at d = 248 on every approach. */
+const ROAD = Object.freeze({ size: 720, stopDist: 248, zoneLength: 240, exitDist: 800 });
+
+const VEHICLE = Object.freeze({
+  width: 20, carLength: 36, busLength: 54,
+  gap: 9,            // bumper-to-bumper gap in a queue (px)
+  accel: 190,        // px / s²
+  headway: 1.1,      // seconds between two departures from one approach
+  releaseWindow: 45, // a vehicle this close to the stop line may be released on GREEN
+  maxQueue: 24,      // road capacity per approach
+});
+
+const ARRIVAL_MEAN_GAP = Object.freeze({ light: 6.5, normal: 3.6, heavy: 2.1 });
+
+/* Approaches: vehicles keep left and go straight on. rotate turns the
+ * up-pointing car drawing to its direction of travel. */
+const APPROACHES = Object.freeze({
+  N: { name: 'North', movement: 'NS', axis: 'y', sign: 1,  lane: 395, spawn: -10, rotate: 180 },
+  S: { name: 'South', movement: 'NS', axis: 'y', sign: -1, lane: 325, spawn: 730, rotate: 0 },
+  E: { name: 'East',  movement: 'EW', axis: 'x', sign: -1, lane: 395, spawn: 730, rotate: -90 },
+  W: { name: 'West',  movement: 'EW', axis: 'x', sign: 1,  lane: 325, spawn: -10, rotate: 90 },
+});
+const APPROACH_KEYS = Object.freeze(['N', 'S', 'E', 'W']);
+
+/* Real-world car paints: whites, silvers, greys, deep reds, blues, teal, sand. */
+const VEHICLE_COLORS = ['#e8e6e1', '#d0d3d6', '#b8bcc2', '#8a9099', '#4b5059', '#2a2d33', '#b3262e', '#7a1f2b', '#2f5d9e', '#1f3f6e', '#2f8f8a', '#c9b38a'];
+const BUS_COLOR = '#e0a526';
+
+/* Zebra crossings: pedestrians walk from one kerb corner to the other. */
+const CROSSWALKS = Object.freeze([
+  { id: 'N', axis: 'x', fixed: 266, from: 274, to: 446 },
+  { id: 'S', axis: 'x', fixed: 454, from: 274, to: 446 },
+  { id: 'W', axis: 'y', fixed: 266, from: 274, to: 446 },
+  { id: 'E', axis: 'y', fixed: 454, from: 274, to: 446 },
+]);
+const PED_COLORS = ['#fde68a', '#fca5a5', '#93c5fd', '#f0abfc', '#86efac', '#fdba74'];
+
+const TONE_COLORS = Object.freeze({ green: '#22e38c', yellow: '#ffb21a', red: '#ff3b30', ped: '#e8f1ff', pedclear: '#ff6a2b' });
+
+function createApproachStates() {
+  const result = {};
+  for (const key of APPROACH_KEYS) result[key] = { vehicles: [], nextArrival: 0, nextRelease: 0 };
+  return result;
+}
+
+/** Everything that Reset restores. */
+function createInitialSimState() {
+  return {
+    started: false,
+    running: false,
+    time: 0,                       // simulated seconds since Start
+    state: INITIAL_STATE,          // current q ∈ Q
+    phaseElapsed: 0,
+    phaseDuration: settings.timings[STATES[INITIAL_STATE].timing],
+    P: false,                      // pending pedestrian request
+    R: null,                       // direction to resume after a walk
+    lastTransition: null,
+    transitionHistory: [],
+    visited: [INITIAL_STATE],
+    lastGuard: null,
+    lastBlocked: null,
+    blockSeq: 0,
+    approaches: createApproachStates(),
+    pedestrians: [],
+    nextVehicleId: 1,
+    nextSampleTime: 1,
+    history: [],
+    timeline: [],                  // [{state, t}] — phase history for the timing diagram
+    stats: {
+      generated: 0, passed: 0, maxQueue: 0, maxQueueWhere: '',
+      cycles: 0, pedRequests: 0, pedServed: 0,
+      releasedCount: 0, totalStoppedTime: 0, blocked: 0, transitions: 0,
+    },
+  };
+}
+
+let sim = createInitialSimState();
+
+/* =====================================================================
+ * 5. ENGINE — single animation loop, phase changes, user controls
+ * ===================================================================== */
+
+let rafId = null;          // id of the ONE running animation frame (null = stopped)
+let lastFrameTime = 0;
+let lastPanelRender = 0;
+
+/** Starts the loop unless it is already running (prevents duplicate timers). */
+function startLoop() {
+  if (rafId !== null) return;
+  lastFrameTime = performance.now();
+  rafId = requestAnimationFrame(frame);
+}
+
+/** Stops the loop and forgets its id (used by Pause and Reset). */
+function stopLoop() {
+  if (rafId !== null) cancelAnimationFrame(rafId);
+  rafId = null;
+}
+
+/**
+ * One animation frame. Real elapsed time is clamped (a hidden tab cannot
+ * cause a huge jump), multiplied by the speed, and simulated in fixed small
+ * steps of at most 0.05 s so 4× speed behaves exactly like 1×.
+ */
+function frame(now) {
+  rafId = null;
+  if (!sim.running) return;
+  const realDt = Math.min(Math.max((now - lastFrameTime) / 1000, 0), 0.1);
+  lastFrameTime = now;
+  let simDt = realDt * settings.speed;
+  while (simDt > 1e-9 && sim.running) {
+    const h = Math.min(simDt, 0.05);
+    stepSimulation(h);
+    simDt -= h;
+  }
+  renderMovingObjects();
+  drawTimingDiagram();
+  if (now - lastPanelRender >= 100) {
+    renderPanels();
+    lastPanelRender = now;
+  }
+  if (sim.running) rafId = requestAnimationFrame(frame);
+}
+
+/** Advances the whole world by dt simulated seconds. */
+function stepSimulation(dt) {
+  sim.time += dt;
+  sim.phaseElapsed += dt;
+
+  // Automatic mode: the timer produces the input symbol T.
+  if (settings.mode === 'auto' && sim.phaseElapsed >= sim.phaseDuration) {
+    const moved = advancePhase('timerExpired');
+    if (!moved) failSafe();
+  }
+
+  updateArrivals();
+  for (const key of APPROACH_KEYS) updateApproach(key, dt);
+  updatePedestrians(dt);
+  maybeRandomPedestrian(dt);
+  sampleStatistics();
+}
+
+/**
+ * Requests the next phase. Used by the timer (automatic) and by the Next
+ * button (manual) — the same rules apply to both.
+ */
+function advancePhase(input) {
+  const from = sim.state;
+  const info = STATES[from];
+
+  // Rule 1: yellow, all-red and pedestrian clearance can never be cut short.
+  if (info.kind === 'clearance' && sim.phaseElapsed + 1e-6 < sim.phaseDuration) {
+    const left = (sim.phaseDuration - sim.phaseElapsed).toFixed(1);
+    blockTransition({
+      from, to: null, input, kind: 'warn',
+      title: `${info.name} is a protected clearance interval`,
+      reasons: [`It must run for its full ${sim.phaseDuration} s (${left} s left). Skipping it would let conflicting traffic meet inside the junction.`],
+    });
+    return false;
+  }
+
+  // Rule 2: δ chooses exactly one next state.
+  const edge = delta(from, currentInputs());
+  if (!edge) {
+    blockTransition({ from, to: null, input, kind: 'error', title: 'δ is undefined for this state and input', reasons: ['No unique enabled edge.'] });
+    return false;
+  }
+
+  // Rule 3: the guard checks the edge, SAFE and the clearance condition.
+  const guard = checkTransitionSafety(from, edge.to);
+  sim.lastGuard = { from, to: edge.to, time: sim.time, ok: guard.ok, checks: guard.checks };
+  if (!guard.ok) {
+    blockTransition({
+      from, to: edge.to, input, kind: 'error',
+      title: 'Transition refused by the safety guard',
+      reasons: guard.checks.filter(c => !c.pass).map(c => c.detail),
+    });
+    return false;
+  }
+
+  takeTransition(edge, input);
+  return true;
+}
+
+/** Performs a checked transition and its side effects. */
+function takeTransition(edge, input) {
+  const from = sim.state;
+  const before = { P: sim.P, R: sim.R };
+  if (edge.apply) edge.apply(sim);              // memory update, e.g. P := 0, R := EW
+  sim.state = edge.to;
+  sim.phaseElapsed = 0;
+  sim.phaseDuration = settings.timings[STATES[edge.to].timing];
+
+  const record = { id: edge.id, from, to: edge.to, input, P: before.P, R: before.R, time: sim.time };
+  sim.lastTransition = record;
+  sim.transitionHistory.unshift(record);
+  if (sim.transitionHistory.length > 8) sim.transitionHistory.pop();
+  sim.visited.push(edge.to);
+  if (sim.visited.length > 10) sim.visited.shift();
+  sim.timeline.push({ state: edge.to, t: sim.time });
+  while (sim.timeline.length > 2 && sim.timeline[1].t < sim.time - 70) sim.timeline.shift();
+  sim.stats.transitions++;
+
+  if (edge.to === 'NS_GREEN') {
+    sim.stats.cycles++;
+    logEvent(`Signal cycle ${sim.stats.cycles} completed`, 'system');
+  }
+  announceState(from, edge.to);
+  if (edge.to === 'PED_WALK') {
+    sim.stats.pedServed++;
+    spawnPedestrians();
+  }
+  renderPanels();
+}
+
+/** Writes the event-log line for a newly entered state. */
+function announceState(from, to) {
+  if (from === 'PED_CLEARANCE') logEvent('Pedestrian clearance completed — crossings are empty', 'ped');
+  const messages = {
+    NS_GREEN: ['North–South signal changed to GREEN', 'green'],
+    NS_YELLOW: ['North–South signal changed to YELLOW', 'yellow'],
+    ALL_RED_AFTER_NS: ['All-Red clearance activated (after North–South)', 'red'],
+    EW_GREEN: ['East–West signal changed to GREEN', 'green'],
+    EW_YELLOW: ['East–West signal changed to YELLOW', 'yellow'],
+    ALL_RED_AFTER_EW: ['All-Red clearance activated (after East–West)', 'red'],
+    PED_WALK: [`Pedestrian crossing activated — WALK; ${sim.R === 'EW' ? 'East–West' : 'North–South'} resumes afterwards (R = ${sim.R})`, 'ped'],
+    PED_CLEARANCE: ['Pedestrian clearance started — no new pedestrians may enter', 'ped'],
+  };
+  const [message, type] = messages[to];
+  logEvent(message, type);
+}
+
+/** Records a refused request so the monitor and the log can show it. */
+function blockTransition(info) {
+  sim.stats.blocked++;
+  sim.blockSeq++;
+  sim.lastBlocked = { ...info, time: sim.time, seq: sim.blockSeq };
+  const arrow = info.to ? ` (${info.from} → ${info.to})` : '';
+  logEvent(`BLOCKED: ${info.title}${arrow}`, info.kind === 'warn' ? 'warn' : 'error');
+  renderPanels();
+}
+
+/** An automatic transition can only fail through a programming error: hold the lights and stop. */
+function failSafe() {
+  sim.running = false;
+  stopLoop();
+  logEvent('FAIL-SAFE: automatic transition refused — signals held and simulation paused', 'error');
+  renderPanels();
+}
+
+/* ---------- User controls ---------- */
+
+function startSimulation() {
+  if (sim.started) return;
+  const b = bitsOf(sim.state);
+  if (!evaluateSafety(b.NS, b.EW, b.PED)) {
+    blockTransition({ from: sim.state, to: null, input: 'start', kind: 'error', title: 'Initial state is not SAFE', reasons: ['q₀ must satisfy SAFE = 1.'] });
+    return;
+  }
+  sim.started = true;
+  sim.running = true;
+  sim.phaseElapsed = 0;
+  sim.phaseDuration = settings.timings[STATES[sim.state].timing];
+  sim.timeline = [{ state: sim.state, t: 0 }];
+  seedInitialTraffic();
+  for (const key of APPROACH_KEYS) scheduleNextArrival(sim.approaches[key], true);
+  logEvent('Simulation started — initial state q₀ = NS_GREEN', 'system');
+  logEvent('North–South signal changed to GREEN', 'green');
+  startLoop();
+  renderPanels();
+}
+
+function pauseSimulation() {
+  if (!sim.running) return;
+  sim.running = false;
+  stopLoop();
+  logEvent('Simulation paused', 'system');
+  renderPanels();
+}
+
+function resumeSimulation() {
+  if (!sim.started || sim.running) return;
+  sim.running = true;
+  startLoop();
+  logEvent('Simulation resumed', 'system');
+  renderPanels();
+}
+
+function resetSimulation() {
+  stopLoop();
+  clearMovingObjects();
+  sim = createInitialSimState();
+  logEvent('Simulation reset — initial state, timers, vehicle queues and statistics restored', 'system');
+  renderMovingObjects();
+  renderPanels();
+}
+
+/** Manual Next Phase (button or N key). */
+function manualNext() {
+  if (!sim.started) { logEvent('Start the simulation before changing phases', 'warn'); renderPanels(); return; }
+  if (!sim.running) { logEvent('Resume the simulation before changing phases', 'warn'); renderPanels(); return; }
+  advancePhase('manualNext');
+}
+
+/** Stores a pedestrian request; it is served at the next all-red state. */
+function requestPedestrianCrossing(source) {
+  if (sim.started && sim.state === 'PED_WALK') {
+    logEvent('Pedestrian phase is already active — request not needed', 'ped');
+    renderPanels();
+    return;
+  }
+  if (sim.P) {
+    logEvent('Pedestrian request already pending (P = 1)', 'ped');
+    renderPanels();
+    return;
+  }
+  sim.P = true;
+  sim.stats.pedRequests++;
+  const who = source === 'auto' ? 'A pedestrian pressed the crossing button' : 'Pedestrian crossing requested';
+  logEvent(`${who} — stored as P = 1, served at the next all-red`, 'ped');
+  renderPanels();
+}
+
+function setMode(mode) {
+  if (settings.mode === mode) return;
+  settings.mode = mode;
+  logEvent(mode === 'manual'
+    ? 'Mode changed to MANUAL — phases advance only with Manual Next Phase'
+    : 'Mode changed to AUTOMATIC — timers drive the transitions', 'system');
+  renderPanels();
+}
+
+function setSpeed(speed) {
+  if (settings.speed === speed) return;
+  settings.speed = speed;
+  document.documentElement.style.setProperty('--flow-dur', (0.9 / speed) + 's');
+  logEvent(`Simulation speed set to ${speed}×`, 'system');
+  renderPanels();
+}
+
+function setVolume(volume) {
+  settings.volume = volume;
+  logEvent(`Traffic volume set to ${volume}`, 'system');
+  renderPanels();
+}
+
+/**
+ * Validates one timing value. Returns { ok, value } or { ok: false, msg }.
+ */
+function validateTiming(raw, field) {
+  const text = String(raw).trim();
+  if (text === '') return { ok: false, msg: 'Required — enter a number.' };
+  if (!/^-?\d+(\.\d+)?$/.test(text)) return { ok: false, msg: 'Enter a plain number, e.g. 12.' };
+  const value = Number(text);
+  if (value < 0) return { ok: false, msg: 'Negative values are not allowed.' };
+  if (value < field.min || value > field.max) return { ok: false, msg: `Must be ${field.min}–${field.max} s.` };
+  return { ok: true, value: Math.round(value * 10) / 10 };
+}
+
+/**
+ * Applies all timings at once, or none if any is invalid. The running phase
+ * keeps its duration; new values are used from the next phase, so a change
+ * can never shorten a clearance interval that is already in progress.
+ */
+function applyTimings() {
+  const next = {};
+  let allOk = true;
+  for (const field of TIMING_FIELDS) {
+    const input = el(field.inputId);
+    const result = validateTiming(input.value, field);
+    input.classList.toggle('invalid', !result.ok);
+    el('err-' + field.key).textContent = result.ok ? '' : result.msg;
+    if (result.ok) next[field.key] = result.value; else allOk = false;
+  }
+  const status = el('timingStatus');
+  if (!allOk) {
+    status.textContent = 'Not applied: fix the highlighted values. The current timings are still in use.';
+    status.className = 'hint bad';
+    return false;
+  }
+  const changed = TIMING_FIELDS.filter(f => next[f.key] !== settings.timings[f.key]);
+  if (changed.length === 0) {
+    status.textContent = 'No changes — these timings are already in use.';
+    status.className = 'hint';
+    return true;
+  }
+  settings.timings = next;
+  if (!sim.started) sim.phaseDuration = settings.timings[STATES[sim.state].timing];
+  const summary = changed.map(f => `${f.label} ${next[f.key]} s`).join(', ');
+  logEvent(`Timings updated: ${summary}${sim.started ? ' (from the next phase)' : ''}`, 'system');
+  status.textContent = sim.started
+    ? `Applied: ${summary}. They take effect from the next phase.`
+    : `Applied: ${summary}.`;
+  status.className = 'hint ok';
+  renderPanels();
+  return true;
+}
+
+/** Safety test: try to jump straight to any state. */
+function attemptForcedJump(target) {
+  if (!sim.started) { logEvent('Safety test: start the simulation first', 'warn'); renderPanels(); return; }
+  const from = sim.state;
+  const guard = checkTransitionSafety(from, target);
+  const expected = delta(from, currentInputs());
+  guard.checks.push({
+    name: `Target equals δ(${from}, T) for the current P and R`,
+    pass: Boolean(expected) && expected.to === target,
+    detail: expected ? `δ(${from}, T) = ${expected.to}, not ${target}.` : 'δ is undefined here.',
+  });
+  guard.ok = guard.checks.every(c => c.pass);
+  sim.lastGuard = { from, to: target, time: sim.time, ok: guard.ok, checks: guard.checks, test: true };
+  if (!guard.ok) {
+    blockTransition({
+      from, to: target, input: 'forcedJump', kind: 'error',
+      title: 'Safety test: forced jump refused',
+      reasons: guard.checks.filter(c => !c.pass).map(c => c.detail),
+    });
+    return;
+  }
+  logEvent(`Safety test: ${from} → ${target} is the permitted next state, performed as a normal Next`, 'system');
+  advancePhase('manualNext');
+}
+
+/** Safety test: try to switch on a combination of movements together. */
+function attemptConflictVector(bits) {
+  const safe = evaluateSafety(bits.NS, bits.EW, bits.PED);
+  const A = activeSetOf(bits);
+  const pairs = conflictingPairsWithin(A);
+  const vector = `(${bits.NS}, ${bits.EW}, ${bits.PED})`;
+  sim.lastGuard = {
+    from: sim.state, to: `NS, EW, PED = ${vector}`, time: sim.time, ok: safe, test: true,
+    checks: [
+      { name: `SAFE${vector} = ${safe ? 1 : 0}`, pass: safe },
+      { name: `A = ${fmtSet(A)} is an independent set of the conflict graph`, pass: pairs.length === 0 },
+    ],
+  };
+  if (safe) {
+    logEvent(`Safety test: ${vector} is SAFE, but movements are only switched on through δ`, 'system');
+    renderPanels();
+    return;
+  }
+  blockTransition({
+    from: sim.state, to: null, input: 'vector', kind: 'error', pairs,
+    title: `Safety test: switching on ${A.join(' + ')} together is UNSAFE`,
+    reasons: [
+      `SAFE = ¬(${bits.NS}∧${bits.EW}) ∧ ¬(${bits.NS}∧${bits.PED}) ∧ ¬(${bits.EW}∧${bits.PED}) = 0`,
+      `Conflicting pairs in A: ${pairs.map(fmtPair).join(', ')} ∈ C`,
+      'The signals were not changed.',
+    ],
+  });
+}
+
+/* =====================================================================
+ * 6. VEHICLES
+ * ===================================================================== */
+
+/** Places a few vehicles in each queue at Start so the junction is busy at once. */
+function seedInitialTraffic() {
+  for (const key of APPROACH_KEYS) {
+    const count = 2 + Math.floor(Math.random() * 2);
+    for (let i = 0; i < count; i++) spawnVehicle(key, ROAD.stopDist - 2, true);
+  }
+}
+
+/** Random inter-arrival time: mean gap × a factor between 0.45 and 1.55. */
+function scheduleNextArrival(ap, first) {
+  const mean = ARRIVAL_MEAN_GAP[settings.volume];
+  ap.nextArrival = sim.time + (first ? Math.random() * mean : mean * (0.45 + Math.random() * 1.1));
+}
+
+function updateArrivals() {
+  for (const key of APPROACH_KEYS) {
+    const ap = sim.approaches[key];
+    if (sim.time >= ap.nextArrival) {
+      spawnVehicle(key, 0, false);
+      scheduleNextArrival(ap, false);
+    }
+  }
+}
+
+/** Adds a vehicle at the back of an approach (if the road is not full). */
+function spawnVehicle(key, distance, stopped) {
+  const ap = sim.approaches[key];
+  if (countWaiting(key) >= VEHICLE.maxQueue) return null;
+  const isBus = Math.random() < 0.1;
+  const len = isBus ? VEHICLE.busLength : VEHICLE.carLength;
+  const last = ap.vehicles[ap.vehicles.length - 1];
+  let d = distance;
+  if (last) d = Math.min(d, last.d - last.len - VEHICLE.gap);
+  const vmax = 105 + Math.random() * 35;
+  const vehicle = {
+    id: sim.nextVehicleId++, key, d, len, isBus, vmax,
+    vel: stopped ? 0 : vmax * 0.85,
+    released: false, passed: false, stoppedTime: 0,
+    color: isBus ? BUS_COLOR : VEHICLE_COLORS[Math.floor(Math.random() * VEHICLE_COLORS.length)],
+    el: null,
+  };
+  ap.vehicles.push(vehicle);
+  sim.stats.generated++;
+  return vehicle;
+}
+
+function countWaiting(key) {
+  let n = 0;
+  for (const v of sim.approaches[key].vehicles) if (!v.released) n++;
+  return n;
+}
+
+/**
+ * Physical interlock: a vehicle may enter only if no vehicle of the
+ * conflicting axis is still in the junction and no pedestrian is crossing.
+ */
+function isConflictZoneClear(movement) {
+  for (const key of APPROACH_KEYS) {
+    if (APPROACHES[key].movement === movement) continue;
+    for (const v of sim.approaches[key].vehicles) {
+      if (v.released && v.d - v.len < ROAD.stopDist + ROAD.zoneLength) return false;
+    }
+  }
+  return !sim.pedestrians.some(p => p.onCrossing);
+}
+
+/** Release decision + car-following movement for one approach. */
+function updateApproach(key, dt) {
+  const ap = sim.approaches[key];
+  const cfg = APPROACHES[key];
+  const light = STATES[sim.state].signals[cfg.movement];
+
+  // 1. Release: only on GREEN, one vehicle per headway, junction clear.
+  const head = ap.vehicles.find(v => !v.released);
+  if (head && light === 'GREEN'
+      && head.d >= ROAD.stopDist - VEHICLE.releaseWindow
+      && sim.time >= ap.nextRelease
+      && isConflictZoneClear(cfg.movement)) {
+    head.released = true;
+    ap.nextRelease = sim.time + VEHICLE.headway;
+    sim.stats.releasedCount++;
+    sim.stats.totalStoppedTime += head.stoppedTime;
+  }
+
+  // 2. Movement: unreleased vehicles may not pass the stop line, and nobody
+  //    may come closer than `gap` to the vehicle in front.
+  for (let i = 0; i < ap.vehicles.length; i++) {
+    const v = ap.vehicles[i];
+    const leader = ap.vehicles[i - 1];
+    let limit = v.released ? Infinity : ROAD.stopDist;
+    if (leader) limit = Math.min(limit, leader.d - leader.len - VEHICLE.gap);
+    const room = limit - v.d;
+    const desired = room === Infinity ? v.vmax : Math.max(0, Math.min(v.vmax, room * 3.2));
+    v.vel = desired > v.vel ? Math.min(desired, v.vel + VEHICLE.accel * dt) : desired;
+    v.d = Math.min(v.d + v.vel * dt, Math.max(v.d, limit));
+    if (!v.released && v.vel < 5) v.stoppedTime += dt;
+    if (!v.passed && v.d > ROAD.stopDist) {
+      v.passed = true;
+      sim.stats.passed++;
+    }
+  }
+
+  // 3. Remove vehicles that have left the picture.
+  if (ap.vehicles.length && ap.vehicles[0].d > ROAD.exitDist) {
+    ap.vehicles = ap.vehicles.filter(v => {
+      if (v.d > ROAD.exitDist) { if (v.el) v.el.remove(); return false; }
+      return true;
+    });
+  }
+}
+
+/* =====================================================================
+ * 7. PEDESTRIANS
+ * ===================================================================== */
+
+/** Creates walkers on all four crossings when PED_WALK starts. */
+function spawnPedestrians() {
+  const walk = settings.timings.pedWalk;
+  const clear = settings.timings.pedClear;
+  // Everyone who starts during WALK reaches the far kerb before clearance ends.
+  const crossTime = Math.min(4.5, (walk + clear) * 0.55);
+  const stagger = Math.min(1.5, walk * 0.25);
+  for (const cw of CROSSWALKS) {
+    const n = 1 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < n; i++) {
+      const dir = Math.random() < 0.5 ? 1 : -1;
+      sim.pedestrians.push({
+        cw, dir,
+        offset: (dir === 1 ? -6 : 6) + (Math.random() * 4 - 2),
+        progress: 0,
+        delay: Math.random() * stagger,
+        rate: (1 / crossTime) * (0.9 + Math.random() * 0.25),
+        onCrossing: false, done: false,
+        color: PED_COLORS[Math.floor(Math.random() * PED_COLORS.length)],
+        el: null,
+      });
+    }
+  }
+}
+
+function updatePedestrians(dt) {
+  if (!sim.pedestrians.length) return;
+  for (const p of sim.pedestrians) {
+    if (p.delay > 0) { p.delay -= dt; continue; }
+    p.onCrossing = true;
+    p.progress += p.rate * dt;
+    if (p.progress >= 1) { p.done = true; p.onCrossing = false; }
+  }
+  sim.pedestrians = sim.pedestrians.filter(p => {
+    if (p.done) { if (p.el) p.el.remove(); return false; }
+    return true;
+  });
+}
+
+/** Optional: random pedestrians press the button (about once every 20 s). */
+function maybeRandomPedestrian(dt) {
+  if (!settings.autoPed || sim.P || sim.state === 'PED_WALK') return;
+  if (Math.random() < dt / 20) requestPedestrianCrossing('auto');
+}
+
+/* =====================================================================
+ * 8. STATISTICS & EVENT LOG
+ * ===================================================================== */
+
+function sampleStatistics() {
+  let waiting = 0;
+  for (const key of APPROACH_KEYS) {
+    const q = countWaiting(key);
+    waiting += q;
+    if (q > sim.stats.maxQueue) {
+      sim.stats.maxQueue = q;
+      sim.stats.maxQueueWhere = APPROACHES[key].name;
+    }
+  }
+  while (sim.time >= sim.nextSampleTime) {
+    sim.history.push(waiting);
+    if (sim.history.length > 60) sim.history.shift();
+    sim.nextSampleTime += 1;
+  }
+}
+
+function totalWaiting() {
+  return APPROACH_KEYS.reduce((sum, key) => sum + countWaiting(key), 0);
+}
+
+function densityLevel(total) {
+  if (total <= 6) return 'Low';
+  if (total <= 16) return 'Moderate';
+  if (total <= 32) return 'High';
+  return 'Congested';
+}
+
+/* The log lives outside `sim` so that "Simulation reset" stays visible. */
+const eventLog = [];
+let logVersion = 0;
+let renderedLogVersion = -1;
+let logSeq = 0;
+
+function logEvent(message, type) {
+  eventLog.unshift({ id: ++logSeq, t: sim.time, message, type: type || 'info' });
+  if (eventLog.length > 200) eventLog.length = 200;
+  logVersion++;
+}
+
+function clearLog() {
+  eventLog.length = 0;
+  logVersion++;
+  renderLog();
+}
+
+/* =====================================================================
+ * 9. UI RENDERING — reads the state, never changes it
+ * ===================================================================== */
+
+const domCache = {};
+function el(id) {
+  return domCache[id] || (domCache[id] = document.getElementById(id));
+}
+function setText(id, text) {
+  const node = el(id);
+  if (node && node.textContent !== text) node.textContent = text;
+}
+function setHTML(id, html) {
+  const node = el(id);
+  if (node && node._html !== html) { node.innerHTML = html; node._html = html; }
+}
+function esc(value) {
+  return String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function fmtSet(arr) {
+  return arr.length ? `{${arr.join(', ')}}` : '∅';
+}
+function fmtPair(pair) {
+  return `(${pair[0]}, ${pair[1]})`;
+}
+function fmtClock(t) {
+  const tenths = Math.floor(t * 10 + 1e-6);
+  const m = Math.floor(tenths / 600);
+  const s = (tenths % 600) / 10;
+  return `${String(m).padStart(2, '0')}:${s.toFixed(1).padStart(4, '0')}`;
+}
+function inputName(input) {
+  return input === 'timerExpired' ? 'timerExpired' : 'manualNext';
+}
+/** Shows P or R next to δ only where the guard reads them. */
+function memoryNote(state, P, R) {
+  if (state === 'ALL_RED_AFTER_NS' || state === 'ALL_RED_AFTER_EW') return ` | P=${P ? 1 : 0}`;
+  if (state === 'PED_CLEARANCE') return ` | R=${R || '—'}`;
+  return '';
+}
+
+let pedSignalNodes = [];
+let phaseStripItems = [];
+let fsmNodeEls = [];
+let fsmEdgeEls = [];
+let transitionRowEls = [];
+let degreeRowEls = [];
+let truthRowEls = [];
+let historyBars = [];
+let renderedBlockSeq = 0;
+/* UI-only memory (what the screen last showed), used to trigger one-shot animations. */
+const reduceMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ui = { state: null, started: false, mode: null, speed: null, logReady: false, logTopId: 0, tokenFor: null };
+let readoutEl = null;
+const evaluatorBits = { NS: 0, EW: 0, PED: 0 };
+
+function renderPanels() {
+  drawTimingDiagram();
+  renderHeader();
+  renderIntersectionState();
+  renderInfo();
+  renderControls();
+  renderMonitor();
+  renderStats();
+  renderLog();
+  renderMath();
+}
+
+function renderHeader() {
+  const status = !sim.started ? 'READY' : sim.running ? 'RUNNING' : 'PAUSED';
+  setText('statusText', status);
+  const pill = el('statusPill');
+  pill.classList.toggle('running', status === 'RUNNING');
+  pill.classList.toggle('paused', status === 'PAUSED');
+  const b = bitsOf(sim.state);
+  const safe = evaluateSafety(b.NS, b.EW, b.PED);
+  setText('safetyText', safe ? 'SAFE' : 'UNSAFE');
+  el('safetyPill').classList.toggle('safe', safe);
+  el('safetyPill').classList.toggle('unsafe', !safe);
+  setText('headerState', sim.state);
+  setText('simClock', fmtClock(sim.time));
+  setText('navState', `q = ${sim.state}`);
+  setText('navSafety', safe ? 'SAFE' : 'UNSAFE');
+  el('navSafety').className = 'nav-safe ' + (safe ? 'safe' : 'unsafe');
+}
+
+function renderIntersectionState() {
+  const signals = STATES[sim.state].signals;
+  const tone = STATES[sim.state].tone;
+  for (const key of APPROACH_KEYS) {
+    const light = signals[APPROACHES[key].movement];
+    const head = el('sig-' + key);
+    if (head.dataset.state !== light) head.dataset.state = light;
+    const pool = el('pool-' + key);
+    if (pool.dataset.state !== light) pool.dataset.state = light;
+    el('flow-' + key).classList.toggle('on', sim.started && light === 'GREEN');
+    const waiting = sim.approaches[key].vehicles.filter(v => !v.released);
+    const offScreen = waiting.filter(v => v.d < 22).length;
+    setText('bq-' + key, String(waiting.length));
+    setText('bh-' + key, offScreen > 0 ? ` +${offScreen} more` : '');
+  }
+  for (const node of pedSignalNodes) if (node.dataset.state !== signals.PED) node.dataset.state = signals.PED;
+  el('waitPeds').classList.toggle('show', sim.P);
+  const isx = el('intersection');
+  isx.classList.toggle('paused', !sim.running);
+  if (isx.dataset.ped !== signals.PED) isx.dataset.ped = signals.PED;
+  const wrap = el('intersectionWrap');
+  if (wrap.dataset.tone !== tone) wrap.dataset.tone = tone;
+  const logo = el('logoHead');
+  if (logo.dataset.state !== signals.NS) logo.dataset.state = signals.NS;
+  const tag = el('phaseTag');
+  if (tag.dataset.tone !== tone) tag.dataset.tone = tone;
+  setText('phaseTag', STATES[sim.state].name);
+  const progress = Math.min(1, sim.phaseElapsed / sim.phaseDuration).toFixed(3);
+  for (const li of phaseStripItems) {
+    const current = li.dataset.state === sim.state;
+    li.classList.toggle('current', current);
+    if (current) li.style.setProperty('--p', progress);
+  }
+
+  // One-shot effects: a light pulse on every phase change, a lamp test on Start.
+  if (ui.state !== null && ui.state !== sim.state) {
+    restartAnimation(wrap, 'pulse');
+    restartAnimation(tag, 'flash');
+    restartAnimation(el('infoPhase'), 'swap');
+  }
+  if (sim.started && !ui.started) lampTest();
+  ui.state = sim.state;
+  ui.started = sim.started;
+}
+
+function renderInfo() {
+  const info = STATES[sim.state];
+  const panel = document.querySelector('.info-panel');
+  if (panel.dataset.tone !== info.tone) panel.dataset.tone = info.tone;
+  setText('infoPhase', info.name);
+  setText('infoStateCode', sim.state);
+  const remaining = Math.max(0, sim.phaseDuration - sim.phaseElapsed);
+  setText('infoRemaining', remaining.toFixed(1));
+  readoutEl = readoutEl || document.querySelector('.readout');
+  readoutEl.classList.toggle('ending', sim.running && settings.mode === 'auto' && info.kind === 'service' && remaining > 0 && remaining <= 3);
+  el('phaseProgress').style.width = Math.min(100, (sim.phaseElapsed / sim.phaseDuration) * 100).toFixed(1) + '%';
+
+  let note;
+  let warn = false;
+  if (!sim.started) note = settings.mode === 'auto' ? 'Press Start to run the automatic cycle.' : 'Press Start, then use Manual Next Phase to step through δ.';
+  else if (!sim.running) note = 'Paused — all timers are frozen.';
+  else if (settings.mode === 'auto') note = info.kind === 'clearance' ? 'Clearance interval — it cannot be shortened.' : 'Automatic — the phase ends when the timer reaches 0.';
+  else if (info.kind === 'clearance') {
+    note = remaining > 0 ? `Protected clearance — Next unlocks in ${remaining.toFixed(1)} s.` : 'Clearance complete — press Manual Next Phase.';
+    warn = remaining > 0;
+  } else note = remaining > 0 ? 'Manual — press Next to end this phase (planned time shown).' : 'Manual hold — press Manual Next Phase when ready.';
+  setText('infoRemainingNote', note);
+  el('infoRemainingNote').classList.toggle('warn', warn);
+
+  const A = activeSetOf(bitsOf(sim.state));
+  setText('infoActive', A.length ? A.map(m => MOVEMENT_LABEL[m]).join(', ') : 'None — clearance (all vehicles red)');
+  const edge = delta(sim.state, currentInputs());
+  let nextText = edge ? STATES[edge.to].name : '—';
+  if (edge && edge.to === 'PED_WALK') nextText += ' (request pending)';
+  setText('infoNext', nextText);
+
+  const signals = info.signals;
+  renderSignalWord('infoNS', signals.NS, signals.NS);
+  renderSignalWord('infoEW', signals.EW, signals.EW);
+  const pedText = signals.PED === 'WALK' ? 'WALK'
+    : signals.PED === 'CLEARANCE' ? 'STOP — clearing (flashing)'
+    : sim.P ? 'STOP — request pending' : 'STOP';
+  renderSignalWord('infoPed', signals.PED, pedText);
+  setText('infoResume', sim.R ? (sim.R === 'NS' ? 'North–South (R = NS)' : 'East–West (R = EW)') : '—');
+}
+
+function renderSignalWord(id, value, text) {
+  const node = el(id);
+  if (node.dataset.v !== value) node.dataset.v = value;
+  setText(id, text);
+}
+
+function renderControls() {
+  el('btnStart').disabled = sim.started;
+  el('btnPause').disabled = !sim.running;
+  el('btnResume').disabled = !(sim.started && !sim.running);
+  el('btnNext').disabled = !sim.running;
+  el('btnNext').classList.toggle('emph', settings.mode === 'manual' && sim.running);
+  el('btnPed').classList.toggle('pending', sim.P);
+  setText('btnPedLabel', sim.P ? 'Request pending · P = 1' : 'Pedestrian Request');
+  el('modeAuto').checked = settings.mode === 'auto';
+  el('modeManual').checked = settings.mode === 'manual';
+  el('speed' + settings.speed).checked = true;
+  if (ui.mode !== settings.mode || ui.speed !== settings.speed) {
+    ui.mode = settings.mode;
+    ui.speed = settings.speed;
+    positionSegThumbs();
+  }
+}
+
+function renderMonitor() {
+  const b = bitsOf(sim.state);
+  for (const m of MOVEMENTS) {
+    const box = el('mon' + m);
+    box.classList.toggle('on', b[m] === 1);
+    const value = String(b[m]);
+    const bEl = box.querySelector('b');
+    if (bEl.textContent !== value) {
+      bEl.textContent = value;
+      restartAnimation(bEl, 'flip');
+    }
+  }
+  const safe = evaluateSafety(b.NS, b.EW, b.PED);
+  setText('monResult', safe ? 'SAFE' : 'UNSAFE');
+  el('monResult').className = 'safe-result ' + (safe ? 'safe' : 'unsafe');
+  const t1 = +!(b.NS && b.EW), t2 = +!(b.NS && b.PED), t3 = +!(b.EW && b.PED);
+  setText('monExpr', `SAFE = ¬(${b.NS}∧${b.EW}) ∧ ¬(${b.NS}∧${b.PED}) ∧ ¬(${b.EW}∧${b.PED}) = ${t1} ∧ ${t2} ∧ ${t3} = ${safe ? 1 : 0}`);
+  const A = activeSetOf(b);
+  setText('monSet', `A = ${fmtSet(A)}`);
+  setText('monState', sim.state);
+  const edge = delta(sim.state, currentInputs());
+  setText('monNext', edge ? `${edge.to}  (${edge.label})` : '—');
+  const pairs = conflictingPairsWithin(A);
+  setText('monConflict', pairs.length ? `YES — ${pairs.map(fmtPair).join(', ')} ∈ C` : 'No — A contains no pair of C');
+  el('monConflict').style.color = pairs.length ? 'var(--red)' : 'var(--green)';
+
+  const g = sim.lastGuard;
+  if (g) {
+    setText('monGuardWhen', `${g.test ? 'safety test · ' : ''}${g.from} → ${g.to} at T+${fmtClock(g.time)}`);
+    setHTML('monGuard', g.checks.map(c => `<li class="${c.pass ? 'pass' : 'fail'}"><span>${esc(c.name)}</span></li>`).join(''));
+  } else {
+    setText('monGuardWhen', '');
+    setHTML('monGuard', '<li class="muted">No transition checked yet.</li>');
+  }
+
+  const box = el('monBlocked');
+  const blk = sim.lastBlocked;
+  if (!blk) {
+    box.className = 'blocked-box';
+    setHTML('monBlocked', 'No unsafe or premature transition attempted.');
+  } else {
+    const head = blk.kind === 'warn' ? 'REFUSED — clearance protected' : 'UNSAFE — transition prevented';
+    const html = `<b>${head}</b> · T+${fmtClock(blk.time)}<br>${esc(blk.title)}${blk.to ? ` <span class="mono">(${esc(blk.from)} → ${esc(blk.to)})</span>` : ''}`
+      + `<ul style="margin:6px 0 0;padding-left:18px">${blk.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>`;
+    setHTML('monBlocked', html);
+    if (!box.classList.contains('error')) box.classList.add('error');
+    if (blk.seq !== renderedBlockSeq) {
+      renderedBlockSeq = blk.seq;
+      restartAnimation(box, 'flash');
+      if (blk.pairs) {
+        const keys = blk.pairs.map(p => p.slice().sort().join('-'));
+        document.querySelectorAll('#conflictGraph line').forEach(line => {
+          if (keys.includes(line.dataset.pair)) restartAnimation(line, 'alarm');
+        });
+      }
+    }
+  }
+}
+
+function renderStats() {
+  const s = sim.stats;
+  const waitingTotal = totalWaiting();
+  setNumber('stGenerated', s.generated);
+  setNumber('stPassed', s.passed);
+  setNumber('stWaiting', waitingTotal);
+  setNumber('stMaxQueue', s.maxQueue);
+  setText('stMaxQueueWhere', s.maxQueueWhere ? `${s.maxQueueWhere} approach` : '');
+  setNumber('stCycles', s.cycles);
+  setNumber('stPedServed', s.pedServed);
+  setText('stPedRequested', `${s.pedRequests} requested`);
+  setNumber('stAvgWait', s.releasedCount ? s.totalStoppedTime / s.releasedCount : 0, 1, ' s');
+  setNumber('stThroughput', sim.time > 5 ? s.passed / (sim.time / 60) : 0, 1);
+  setText('stBlocked', String(s.blocked));
+  setText('stTransitions', String(s.transitions));
+
+  const level = densityLevel(waitingTotal);
+  const tag = el('densityLabel');
+  if (tag.dataset.level !== level) tag.dataset.level = level;
+  setText('densityLabel', `Density: ${level}`);
+
+  for (const key of APPROACH_KEYS) {
+    const q = countWaiting(key);
+    const ratio = q / VEHICLE.maxQueue;
+    const fill = el('qbar-' + key);
+    fill.style.width = (Math.min(1, ratio) * 100).toFixed(1) + '%';
+    fill.style.background = ratio < 0.3 ? 'var(--green)' : ratio < 0.6 ? 'var(--amber)' : ratio < 0.85 ? 'var(--dontwalk)' : 'var(--red)';
+    setText('qcount-' + key, String(q));
+  }
+
+  const values = sim.history;
+  const peak = values.length ? Math.max(...values) : 0;
+  const scale = Math.max(10, peak);
+  const offset = historyBars.length - values.length;
+  historyBars.forEach((bar, i) => {
+    const v = i >= offset ? values[i - offset] : 0;
+    const h = (v / scale) * 100;
+    const css = (v > 0 ? Math.max(3, h) : 0).toFixed(1) + '%';
+    if (bar.style.height !== css) bar.style.height = css;
+    bar.title = i >= offset ? `${v} waiting` : '';
+  });
+  setText('historyMax', values.length ? `(peak ${peak})` : '');
+}
+
+function renderLog() {
+  if (renderedLogVersion === logVersion) return;
+  renderedLogVersion = logVersion;
+  const list = el('eventLog');
+  list.textContent = '';
+  if (!eventLog.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = 'The log is empty.';
+    list.appendChild(li);
+  } else {
+    const frag = document.createDocumentFragment();
+    for (const entry of eventLog.slice(0, 120)) {
+      const li = document.createElement('li');
+      li.className = 't-' + entry.type + (ui.logReady && entry.id > ui.logTopId ? ' fresh' : '');
+      const time = document.createElement('time');
+      time.textContent = 'T+' + fmtClock(entry.t);
+      const msg = document.createElement('span');
+      msg.textContent = entry.message;
+      li.append(time, msg);
+      frag.appendChild(li);
+    }
+    list.appendChild(frag);
+  }
+  if (eventLog.length) ui.logTopId = Math.max(ui.logTopId, eventLog[0].id);
+  ui.logReady = true;
+  setText('logCount', `${eventLog.length} event${eventLog.length === 1 ? '' : 's'}`);
+}
+
+function renderMath() {
+  const edge = delta(sim.state, currentInputs());
+  const nextId = edge ? edge.id : null;
+  const takenId = sim.lastTransition ? sim.lastTransition.id : null;
+
+  // A. FSM
+  setText('fsmCurrent', sim.state);
+  setText('fsmNext', edge ? `${edge.to} via ${edge.label}` : '—');
+  for (const g of fsmNodeEls) g.classList.toggle('current', g.dataset.state === sim.state);
+  for (const g of fsmEdgeEls) {
+    const id = g.dataset.edge;
+    const isNext = id === nextId;
+    const isTaken = id === takenId && !isNext;
+    g.classList.toggle('next', isNext);
+    g.classList.toggle('taken', isTaken);
+    const marker = isNext ? 'url(#arrow-next)' : isTaken ? 'url(#arrow-taken)' : 'url(#arrow)';
+    const path = g.firstChild;
+    if (path.getAttribute('marker-end') !== marker) path.setAttribute('marker-end', marker);
+  }
+  for (const row of transitionRowEls) {
+    row.classList.toggle('is-next', row.dataset.edge === nextId);
+    row.classList.toggle('is-taken', row.dataset.edge === takenId && row.dataset.edge !== nextId);
+  }
+
+  // B. Graph theory
+  for (const row of degreeRowEls) row.classList.toggle('is-current', row.dataset.state === sim.state);
+  setText('walkPath', sim.visited.join(' → ') + (sim.visited.length >= 10 ? ' …' : ''));
+  const b = bitsOf(sim.state);
+  const A = activeSetOf(b);
+  document.querySelectorAll('#conflictGraph .cg-node').forEach(g => g.classList.toggle('active', A.includes(g.dataset.m)));
+
+  // C. Set theory
+  const complement = MOVEMENTS.filter(m => !A.includes(m));
+  const parts = [];
+  parts.push(`<div>M = {NS, EW, PED} <em>all movements, |M| = 3</em></div>`);
+  parts.push(`<div>Q = {${STATE_IDS.join(', ')}} <em>|Q| = ${STATE_IDS.length}</em></div>`);
+  parts.push(`<div class="hl">A = ${fmtSet(A)} <em>active now — ${A.length ? A.map(m => MOVEMENT_LABEL[m]).join(', ') : 'nobody holds the right of way'}</em></div>`);
+  parts.push(`<div>M \\ A = ${fmtSet(complement)} <em>must stop</em></div>`);
+  const counts = [];
+  const nonEmpty = [];
+  for (const key of APPROACH_KEYS) {
+    const ids = sim.approaches[key].vehicles.filter(v => !v.released).map(v => 'v' + v.id);
+    counts.push(ids.length);
+    if (ids.length) nonEmpty.push(key);
+    const shown = ids.length > 5 ? ids.slice(0, 5).join(', ') + ', …' : ids.join(', ');
+    parts.push(`<div>V<sub>${key}</sub> = ${ids.length ? '{' + shown + '}' : '∅'} <em>|V<sub>${key}</sub>| = ${ids.length}</em></div>`);
+  }
+  const total = counts.reduce((x, y) => x + y, 0);
+  parts.push(`<div>W = ${fmtSet(nonEmpty)} <em>approaches that have a queue</em></div>`);
+  parts.push(`<div class="hl">|V<sub>N</sub> ∪ V<sub>S</sub> ∪ V<sub>E</sub> ∪ V<sub>W</sub>| = ${counts.join(' + ')} = ${total} <em>disjoint sets, so sizes add</em></div>`);
+  parts.push(`<div>A ⊆ M ✓ · |A| = ${A.length} ${A.length <= 1 ? '≤ 1 ✓' : '> 1 ✗'}</div>`);
+  setHTML('setsLive', parts.join(''));
+
+  // D. Relations
+  const inside = conflictingPairsWithin(A);
+  setText('relLive', inside.length ? `A × A ∩ C = {${inside.map(fmtPair).join(', ')}} ✗ conflict` : `A = ${fmtSet(A)} → A × A ∩ C = ∅ ✓ no conflict`);
+
+  // E. Boolean algebra
+  const liveIndex = b.NS * 4 + b.EW * 2 + b.PED;
+  truthRowEls.forEach((row, i) => row.classList.toggle('live', i === liveIndex));
+
+  // F. Functions
+  const lt = sim.lastTransition;
+  if (lt && ui.tokenFor !== lt) {
+    ui.tokenFor = lt;
+    animateToken(lt.id);
+  }
+  setText('funcLast', lt ? `δ(${lt.from}, ${inputName(lt.input)}${memoryNote(lt.from, lt.P, lt.R)}) = ${lt.to}` : '— (no transition yet)');
+  setText('funcNext', edge ? `δ(${sim.state}, T${memoryNote(sim.state, sim.P, sim.R)}) = ${edge.to}` : '—');
+  const sig = STATES[sim.state].signals;
+  setText('funcLambda', `λ(${sim.state}) = (${sig.NS}, ${sig.EW}, ${sig.PED})`);
+  setText('funcAlpha', `α(${sim.state}) = ${fmtSet(A)}`);
+  setText('funcCompose', `SAFE(β(λ(q))) = SAFE(${b.NS}, ${b.EW}, ${b.PED}) = ${evaluateSafety(b.NS, b.EW, b.PED) ? 1 : 0}`);
+  setHTML('funcHistory', sim.transitionHistory.length
+    ? sim.transitionHistory.slice(0, 6).map(r => `<li>T+${fmtClock(r.time)} δ(${r.from}, ${inputName(r.input)}${memoryNote(r.from, r.P, r.R)}) = ${r.to}</li>`).join('')
+    : '<li class="muted">No transitions yet.</li>');
+}
+
+/* ---------- moving objects (every frame) ---------- */
+
+function renderMovingObjects() {
+  const layer = el('vehicleLayer');
+  for (const key of APPROACH_KEYS) {
+    const cfg = APPROACHES[key];
+    for (const v of sim.approaches[key].vehicles) {
+      if (!v.el) {
+        const node = document.createElement('div');
+        node.className = 'vehicle' + (v.isBus ? ' bus' : '');
+        node.style.setProperty('--vc', v.color);
+        node.style.height = v.len + 'px';
+        node.innerHTML = '<i class="beam"></i><i class="lights front"></i><i class="lights rear"></i>';
+        layer.appendChild(node);
+        v.el = node;
+      }
+      const front = cfg.spawn + cfg.sign * v.d;
+      const center = front - cfg.sign * v.len / 2;
+      const cx = cfg.axis === 'y' ? cfg.lane : center;
+      const cy = cfg.axis === 'y' ? center : cfg.lane;
+      v.el.style.transform = `translate(${(cx - VEHICLE.width / 2).toFixed(1)}px, ${(cy - v.len / 2).toFixed(1)}px) rotate(${cfg.rotate}deg)`;
+      v.el.classList.toggle('braking', !v.released && v.vel < 15);
+    }
+  }
+  const pedLayer = el('pedLayer');
+  for (const p of sim.pedestrians) {
+    if (!p.el) {
+      const node = document.createElement('div');
+      node.className = 'walker';
+      node.style.setProperty('--pc', p.color);
+      node.innerHTML = '<i></i>';
+      node.firstChild.style.animationDelay = (-Math.random() * 0.4).toFixed(2) + 's';
+      pedLayer.appendChild(node);
+      p.el = node;
+    }
+    const cw = p.cw;
+    const along = p.dir === 1 ? cw.from + (cw.to - cw.from) * p.progress : cw.to - (cw.to - cw.from) * p.progress;
+    const x = cw.axis === 'x' ? along : cw.fixed + p.offset;
+    const y = cw.axis === 'x' ? cw.fixed + p.offset : along;
+    p.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+  }
+}
+
+function clearMovingObjects() {
+  el('vehicleLayer').textContent = '';
+  el('pedLayer').textContent = '';
+}
+
+/** Scales the fixed 720 × 720 drawing to the available width. */
+function fitIntersection() {
+  const width = el('intersectionWrap').clientWidth;
+  if (width > 0) el('intersection').style.transform = `scale(${width / ROAD.size})`;
+}
+
+
+/* ---------- signal timing diagram (canvas) ---------- */
+
+const TIMING_COLORS = Object.freeze({
+  GREEN: '#22e38c', YELLOW: '#ffb21a', RED: '#4a1814',
+  WALK: '#e8f1ff', CLEARANCE: '#ff6a2b', STOP: '#2b1b14',
+});
+
+/** Draws one row per movement (NS, EW, PED) for the last 60 s of the timeline. */
+function drawTimingDiagram() {
+  const canvas = el('timingCanvas');
+  if (!canvas) return;
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  if (!w || !h) return;
+  const dpr = window.devicePixelRatio || 1;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  const labelW = 40;
+  const axisH = 16;
+  const gap = 5;
+  const rowH = (h - axisH - gap * 2) / 3;
+  const span = 60;
+  const now = sim.time;
+  const t0 = now - span;
+  const x = t => labelW + ((t - t0) / span) * (w - labelW - 2);
+  const rowY = i => i * (rowH + gap);
+
+  ctx.textBaseline = 'middle';
+  ctx.font = '700 14px "Barlow Condensed", "Barlow", sans-serif';
+  MOVEMENTS.forEach((m, i) => {
+    ctx.fillStyle = '#9a968c';
+    ctx.fillText(m, 0, rowY(i) + rowH / 2 + 1);
+    ctx.fillStyle = '#0e0f12';
+    ctx.fillRect(labelW, rowY(i), w - labelW, rowH);
+  });
+
+  const tl = sim.timeline;
+  for (let k = 0; k < tl.length; k++) {
+    const segEnd = k + 1 < tl.length ? tl[k + 1].t : now;
+    if (segEnd <= t0) continue;
+    const segStart = Math.max(tl[k].t, t0);
+    const signals = STATES[tl[k].state].signals;
+    MOVEMENTS.forEach((m, i) => {
+      const value = signals[m];
+      const x1 = x(segStart);
+      const width = Math.max(0, x(segEnd) - x1 - 1);
+      ctx.fillStyle = TIMING_COLORS[value];
+      if (value === 'GREEN' || value === 'WALK') { ctx.shadowColor = TIMING_COLORS[value]; ctx.shadowBlur = 8; }
+      ctx.fillRect(x1, rowY(i), width, rowH);
+      ctx.shadowBlur = 0;
+    });
+  }
+
+  // time axis every 10 s, and the "now" cursor on the right
+  ctx.textBaseline = 'top';
+  ctx.font = '500 11px "JetBrains Mono", monospace';
+  const axisY = rowY(3) - gap;
+  for (let s = Math.max(0, Math.ceil(t0 / 10) * 10); s <= now + 0.001; s += 10) {
+    const xx = x(s);
+    ctx.fillStyle = '#3a3b40';
+    ctx.fillRect(xx, 0, 1, axisY);
+    ctx.fillStyle = '#66635c';
+    ctx.fillText(`${Math.round(s)}s`, xx + 3, axisY + 4);
+  }
+  ctx.fillStyle = '#f2efe6';
+  ctx.fillRect(w - 2, 0, 2, axisY);
+  if (!sim.started) {
+    ctx.fillStyle = '#9a968c';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.font = '600 14px "Barlow", sans-serif';
+    ctx.fillText('Press Start — the diagram scrolls as the signals change', labelW + (w - labelW) / 2, axisY / 2);
+    ctx.textAlign = 'start';
+  }
+}
+
+/* ---------- motion helpers (UI only; they never touch the simulation) ---------- */
+
+/** Restarts a one-shot CSS animation by removing and re-adding its class. */
+function restartAnimation(node, cls) {
+  if (!node || reduceMotion) return;
+  node.classList.remove(cls);
+  void node.getBoundingClientRect(); // forces a reflow so the animation starts again
+  node.classList.add(cls);
+}
+
+/** Start-up lamp test: every lamp lights briefly, like a real controller booting. */
+function lampTest() {
+  if (reduceMotion) return;
+  const targets = [el('intersection'), el('logoHead')];
+  targets.forEach(t => restartAnimation(t, 'lamp-test'));
+  setTimeout(() => targets.forEach(t => t.classList.remove('lamp-test')), 1300);
+}
+
+/** Slides the white thumb of each segmented control under its checked option. */
+function positionSegThumbs() {
+  document.querySelectorAll('.seg').forEach(seg => {
+    const thumb = seg.querySelector('.seg-thumb');
+    const label = seg.querySelector('input:checked + label');
+    if (!thumb || !label || !label.offsetWidth) return;
+    thumb.style.width = label.offsetWidth + 'px';
+    thumb.style.transform = `translateX(${label.offsetLeft}px)`;
+    seg.classList.add('ready');
+  });
+}
+
+/** Shows a number, counting smoothly from the value on screen to the new one. */
+const numberTweens = {};
+function setNumber(id, value, decimals, suffix) {
+  const node = el(id);
+  const places = decimals || 0;
+  const unit = suffix || '';
+  const show = v => { node.textContent = v.toFixed(places) + unit; };
+  let t = numberTweens[id];
+  if (!t) {
+    t = numberTweens[id] = { from: value, to: value, shown: value, start: 0, raf: 0 };
+    show(value);
+    return;
+  }
+  if (t.to === value) return;
+  t.from = t.shown;
+  t.to = value;
+  t.start = performance.now();
+  if (reduceMotion) { t.shown = value; show(value); return; }
+  if (!t.raf) {
+    const tick = now => {
+      const k = Math.min(1, (now - t.start) / 450);
+      const eased = 1 - Math.pow(1 - k, 3);
+      t.shown = t.from + (t.to - t.from) * eased;
+      show(t.shown);
+      if (k < 1) t.raf = requestAnimationFrame(tick);
+      else { t.raf = 0; t.shown = t.to; show(t.to); }
+    };
+    t.raf = requestAnimationFrame(tick);
+  }
+}
+
+/** Sends a glowing token along the FSM edge that was just taken. */
+let tokenRaf = 0;
+function animateToken(edgeId) {
+  const token = el('fsmToken');
+  const edgeGroup = fsmEdgeEls.find(g => g.dataset.edge === edgeId);
+  if (!token || !edgeGroup || reduceMotion) return;
+  const path = edgeGroup.querySelector('path');
+  const length = path.getTotalLength();
+  const start = performance.now();
+  const duration = Math.max(350, 900 / settings.speed);
+  cancelAnimationFrame(tokenRaf);
+  token.setAttribute('opacity', '1');
+  const step = now => {
+    const k = Math.min(1, (now - start) / duration);
+    const eased = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+    const pt = path.getPointAtLength(eased * length);
+    token.setAttribute('transform', `translate(${pt.x.toFixed(1)} ${pt.y.toFixed(1)})`);
+    if (k < 1) tokenRaf = requestAnimationFrame(step);
+    else token.setAttribute('opacity', '0');
+  };
+  tokenRaf = requestAnimationFrame(step);
+}
+
+/** Sticky navigation: an underline slides to the section being read. */
+let updateNavInk = () => {};
+function setupNav() {
+  const links = Array.from(document.querySelectorAll('#navLinks a'));
+  const targets = links.map(a => document.querySelector(a.getAttribute('href')));
+  const ink = el('navInk');
+  let lockUntil = 0;
+  let activeLink = links[0];
+  const moveInk = link => {
+    activeLink = link;
+    ink.style.width = link.offsetWidth + 'px';
+    ink.style.transform = `translateX(${link.offsetLeft}px)`;
+    links.forEach(a => a.classList.toggle('active', a === link));
+  };
+  const pickActive = () => {
+    if (performance.now() < lockUntil) return;
+    let best = links[0];
+    let bestTop = -Infinity;
+    targets.forEach((section, i) => {
+      if (!section) return;
+      const top = section.getBoundingClientRect().top;
+      if (top <= 150 && top > bestTop + 1) { best = links[i]; bestTop = top; }
+    });
+    moveInk(best);
+  };
+  links.forEach(a => a.addEventListener('click', () => { lockUntil = performance.now() + 900; moveInk(a); }));
+  window.addEventListener('scroll', pickActive, { passive: true });
+  updateNavInk = () => moveInk(activeLink);
+  pickActive();
+}
+
+/** Panels fade up the first time they scroll into view. */
+function setupReveal() {
+  const items = document.querySelectorAll('.reveal');
+  if (reduceMotion || !('IntersectionObserver' in window)) {
+    items.forEach(item => item.classList.add('in'));
+    return;
+  }
+  const revealObserver = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) {
+        entry.target.classList.add('in');
+        revealObserver.unobserve(entry.target);
+      }
+    }
+  }, { rootMargin: '0px 0px -6% 0px', threshold: 0.06 });
+  items.forEach(item => revealObserver.observe(item));
+}
+
+/** A soft light follows the pointer along each panel's border. */
+function setupSpotlight() {
+  document.addEventListener('pointermove', e => {
+    const panel = e.target instanceof Element ? e.target.closest('.panel') : null;
+    if (!panel) return;
+    const r = panel.getBoundingClientRect();
+    panel.style.setProperty('--mx', (e.clientX - r.left).toFixed(0) + 'px');
+    panel.style.setProperty('--my', (e.clientY - r.top).toFixed(0) + 'px');
+  }, { passive: true });
+}
+
+/* =====================================================================
+ * 10. STATIC BUILDERS — diagrams and tables generated from the model
+ * ===================================================================== */
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function svgEl(tag, attrs, parent) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  if (parent) parent.appendChild(node);
+  return node;
+}
+
+/* Positions for the FSM drawing. Edge paths are hand-tuned curves; any edge
+ * without a layout would be drawn as a straight line (none is missing). */
+const FSM_LAYOUT = {
+  nodes: {
+    NS_GREEN: [130, 62], NS_YELLOW: [460, 62], ALL_RED_AFTER_NS: [790, 62],
+    EW_GREEN: [790, 438], EW_YELLOW: [460, 438], ALL_RED_AFTER_EW: [130, 438],
+    PED_WALK: [460, 200], PED_CLEARANCE: [460, 312],
+  },
+  edges: {
+    t1:  { d: 'M 220 62 L 370 62',              lx: 295, ly: 52 },
+    t2:  { d: 'M 550 62 L 700 62',              lx: 625, ly: 52 },
+    t3:  { d: 'M 790 87 L 790 413',             lx: 800, ly: 254, anchor: 'start' },
+    t4:  { d: 'M 742 87 Q 735 196 550 200',     lx: 690, ly: 150, anchor: 'end' },
+    t5:  { d: 'M 700 438 L 550 438',            lx: 625, ly: 428 },
+    t6:  { d: 'M 370 438 L 220 438',            lx: 295, ly: 428 },
+    t7:  { d: 'M 130 413 L 130 87',             lx: 120, ly: 254, anchor: 'end' },
+    t8:  { d: 'M 178 413 Q 300 380 370 205',    lx: 302, ly: 378, anchor: 'start' },
+    t9:  { d: 'M 460 225 L 460 287',            lx: 470, ly: 260, anchor: 'start' },
+    t10: { d: 'M 550 312 Q 735 312 745 413',    lx: 660, ly: 298, anchor: 'start' },
+    t11: { d: 'M 370 312 Q 175 312 175 87',     lx: 188, ly: 172, anchor: 'start' },
+  },
+};
+
+function buildFsmDiagram() {
+  const svg = el('fsmDiagram');
+  const marker = (id, color) =>
+    `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="13" markerHeight="13" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="${color}"/></marker>`;
+  svg.innerHTML = `<defs>${marker('arrow', '#3d3e45')}${marker('arrow-next', '#ffb21a')}${marker('arrow-taken', '#f2efe6')}${marker('arrow-start', '#9a968c')}</defs>`;
+
+  // Start arrow into q₀
+  const start = svgEl('g', { class: 'start' }, svg);
+  svgEl('path', { d: 'M 2 62 L 38 62', stroke: '#9a968c', 'stroke-width': 2, fill: 'none', 'marker-end': 'url(#arrow-start)' }, start);
+  const q0 = svgEl('text', { x: 4, y: 50, fill: '#9a968c', style: 'font:700 12px var(--mono)' }, start);
+  q0.textContent = 'q₀';
+
+  // Edges (drawn under the nodes)
+  const pos = FSM_LAYOUT.nodes;
+  for (const t of TRANSITIONS) {
+    const lay = FSM_LAYOUT.edges[t.id] || {
+      d: `M ${pos[t.from][0]} ${pos[t.from][1]} L ${pos[t.to][0]} ${pos[t.to][1]}`,
+      lx: (pos[t.from][0] + pos[t.to][0]) / 2, ly: (pos[t.from][1] + pos[t.to][1]) / 2,
+    };
+    const g = svgEl('g', { class: 'edge', 'data-edge': t.id }, svg);
+    svgEl('path', { d: lay.d, 'marker-end': 'url(#arrow)' }, g);
+    const text = svgEl('text', { x: lay.lx, y: lay.ly, 'text-anchor': lay.anchor || 'middle' }, g);
+    text.textContent = t.short ? `${t.label} · ${t.short}` : t.label;
+    const title = svgEl('title', {}, g);
+    title.textContent = `${t.id}: ${t.from} → ${t.to} when ${t.label} (${t.cond})`;
+  }
+
+  // Nodes (vertices)
+  const pedShort = { WALK: 'WALK', STOP: 'STOP', CLEARANCE: 'CLR' };
+  for (const q of STATE_IDS) {
+    const [cx, cy] = pos[q];
+    const s = STATES[q];
+    const g = svgEl('g', { class: 'node' + (q === INITIAL_STATE ? ' initial' : ''), 'data-state': q, style: `--tone:${TONE_COLORS[s.tone]}` }, svg);
+    svgEl('rect', { class: 'ring', x: cx - 90, y: cy - 25, width: 180, height: 50, rx: 10 }, g);
+    svgEl('rect', { class: 'box', x: cx - 90, y: cy - 25, width: 180, height: 50, rx: 10 }, g);
+    const name = svgEl('text', { x: cx, y: cy - 2, 'text-anchor': 'middle', class: 'nm' }, g);
+    name.textContent = q;
+    const out = svgEl('text', { x: cx, y: cy + 15, 'text-anchor': 'middle', class: 'out' }, g);
+    out.textContent = `NS ${s.signals.NS[0]} · EW ${s.signals.EW[0]} · PED ${pedShort[s.signals.PED]}`;
+    const title = svgEl('title', {}, g);
+    title.textContent = `${q}: ${s.name}`;
+  }
+  // A glowing token that travels along each transition as it happens
+  const token = svgEl('g', { class: 'token', id: 'fsmToken', opacity: 0 }, svg);
+  svgEl('circle', { class: 'halo', r: 13 }, token);
+  svgEl('circle', { class: 'core', r: 5.5 }, token);
+  fsmNodeEls = Array.from(svg.querySelectorAll('.node'));
+  fsmEdgeEls = Array.from(svg.querySelectorAll('.edge'));
+}
+
+function buildTransitionTable() {
+  const body = el('transitionRows');
+  body.innerHTML = TRANSITIONS.map(t =>
+    `<tr data-edge="${t.id}"><td class="mono">${t.id}</td><td class="mono">${t.from}</td><td><span class="mono">${esc(t.label)}</span> — ${esc(t.cond)}</td><td class="mono">${t.to}</td><td class="mono">${esc(t.effect || '—')}</td></tr>`
+  ).join('');
+  transitionRowEls = Array.from(body.querySelectorAll('tr'));
+}
+
+function buildDegreeTable() {
+  setText('gV', String(STATE_IDS.length));
+  setText('gE', String(TRANSITIONS.length));
+  const body = el('degreeRows');
+  body.innerHTML = STATE_IDS.map(q => {
+    const outs = TRANSITIONS.filter(t => t.from === q).map(t => t.to);
+    const indeg = TRANSITIONS.filter(t => t.to === q).length;
+    return `<tr data-state="${q}"><td class="mono">${q}</td><td class="mono">${outs.join(', ')}</td><td class="mono">${indeg}</td><td class="mono">${outs.length}</td></tr>`;
+  }).join('');
+  degreeRowEls = Array.from(body.querySelectorAll('tr'));
+}
+
+function buildConflictGraph() {
+  const svg = el('conflictGraph');
+  svg.innerHTML = '';
+  const pos = { NS: [150, 48], EW: [54, 188], PED: [246, 188] };
+  // C is symmetric, so each unordered pair {a, b} is drawn as one undirected edge.
+  for (const [a, b] of CONFLICT_RELATION) {
+    if (MOVEMENTS.indexOf(a) >= MOVEMENTS.indexOf(b)) continue;
+    svgEl('line', { x1: pos[a][0], y1: pos[a][1], x2: pos[b][0], y2: pos[b][1], 'data-pair': [a, b].sort().join('-') }, svg);
+    const mx = (pos[a][0] + pos[b][0]) / 2;
+    const my = (pos[a][1] + pos[b][1]) / 2;
+    const label = svgEl('text', { x: mx, y: my + 4, 'text-anchor': 'middle', class: 'elabel' }, svg);
+    label.textContent = 'conflict';
+  }
+  for (const m of MOVEMENTS) {
+    const g = svgEl('g', { class: 'cg-node', 'data-m': m }, svg);
+    svgEl('circle', { class: 'ripple', cx: pos[m][0], cy: pos[m][1], r: 32 }, g);
+    svgEl('circle', { class: 'n', cx: pos[m][0], cy: pos[m][1], r: 32 }, g);
+    const t = svgEl('text', { x: pos[m][0], y: pos[m][1] + 5, 'text-anchor': 'middle', class: 'vlabel' }, g);
+    t.textContent = m;
+  }
+}
+
+function buildRelationsPanel() {
+  const meaning = {
+    'NS,EW': 'N–S vehicles cannot move while E–W vehicles move',
+    'EW,NS': 'E–W vehicles cannot move while N–S vehicles move',
+    'NS,PED': 'N–S vehicles cannot move while pedestrians walk',
+    'PED,NS': 'Pedestrians cannot walk while N–S vehicles move',
+    'EW,PED': 'E–W vehicles cannot move while pedestrians walk',
+    'PED,EW': 'Pedestrians cannot walk while E–W vehicles move',
+  };
+  el('relationRows').innerHTML = CONFLICT_RELATION.map((p, i) =>
+    `<tr><td class="mono">${i + 1}</td><td class="mono">${fmtPair(p)}</td><td>${meaning[p.join(',')]}</td></tr>`).join('');
+
+  let html = '<tr><th></th>' + MOVEMENTS.map(m => `<th>${m}</th>`).join('') + '</tr>';
+  for (const a of MOVEMENTS) {
+    html += `<tr><th>${a}</th>` + MOVEMENTS.map(b => inConflict(a, b) ? '<td class="one">1</td>' : '<td class="zero">0</td>').join('') + '</tr>';
+  }
+  el('relationMatrix').innerHTML = html;
+
+  const sym = isSymmetric(CONFLICT_RELATION);
+  const irr = isIrreflexive(CONFLICT_RELATION, MOVEMENTS);
+  const counter = findTransitivityCounterexample(CONFLICT_RELATION);
+  el('relProps').innerHTML = [
+    `<li class="${sym ? 'pass' : 'fail'}"><span><b>Symmetric</b>: (a,b) ∈ C ⇒ (b,a) ∈ C — checked for all ${CONFLICT_RELATION.length} pairs<small>The matrix equals its transpose.</small></span></li>`,
+    `<li class="${irr ? 'pass' : 'fail'}"><span><b>Irreflexive</b>: (a,a) ∉ C for every a ∈ M<small>The diagonal of the matrix is all 0.</small></span></li>`,
+    `<li class="info"><span><b>Not transitive</b>${counter ? `: (${counter[0]},${counter[1]}) ∈ C and (${counter[1]},${counter[2]}) ∈ C, but (${counter[0]},${counter[2]}) ∉ C` : ''}<small>Found automatically by the program.</small></span></li>`,
+  ].join('');
+}
+
+function buildTruthTable() {
+  const rows = [];
+  for (let i = 0; i < 8; i++) {
+    const NS = (i >> 2) & 1, EW = (i >> 1) & 1, PED = i & 1;
+    const safe = evaluateSafety(NS, EW, PED);
+    const A = activeSetOf({ NS, EW, PED });
+    const pairs = conflictingPairsWithin(A);
+    const meaning = safe
+      ? (A.length ? `Only ${MOVEMENT_LABEL[A[0]]} may move` : 'Nobody moves (all-red / clearance)')
+      : `Conflict: ${pairs.map(fmtPair).join(', ')}`;
+    rows.push(`<tr data-i="${i}"><td>${NS}</td><td>${EW}</td><td>${PED}</td><td>${NS & EW}</td><td>${NS & PED}</td><td>${EW & PED}</td><td class="${safe ? 's1' : 's0'}">${safe ? '1 SAFE' : '0 UNSAFE'}</td><td>${meaning}</td></tr>`);
+  }
+  const body = el('truthBody');
+  body.innerHTML = rows.join('');
+  truthRowEls = Array.from(body.querySelectorAll('tr'));
+  truthRowEls.forEach((row, i) => row.addEventListener('click', () => {
+    evaluatorBits.NS = (i >> 2) & 1;
+    evaluatorBits.EW = (i >> 1) & 1;
+    evaluatorBits.PED = i & 1;
+    renderEvaluator();
+  }));
+}
+
+/** "Try it yourself" evaluator under the truth table (uses evaluateSafety too). */
+function renderEvaluator() {
+  const { NS, EW, PED } = evaluatorBits;
+  for (const m of MOVEMENTS) {
+    const btn = el('ev' + m);
+    btn.setAttribute('aria-pressed', evaluatorBits[m] ? 'true' : 'false');
+    btn.textContent = `${m} = ${evaluatorBits[m]}`;
+  }
+  const safe = evaluateSafety(NS, EW, PED);
+  setText('evResult', safe ? 'SAFE' : 'UNSAFE');
+  el('evResult').className = 'safe-result ' + (safe ? 'safe' : 'unsafe');
+  setText('evExpr', `SAFE = ¬(${NS}∧${EW}) ∧ ¬(${NS}∧${PED}) ∧ ¬(${EW}∧${PED}) = ${+!(NS && EW)} ∧ ${+!(NS && PED)} ∧ ${+!(EW && PED)} = ${safe ? 1 : 0}`);
+  const index = NS * 4 + EW * 2 + PED;
+  truthRowEls.forEach((row, i) => row.classList.toggle('sel', i === index));
+}
+
+function buildPhaseStrip() {
+  const short = {
+    NS_GREEN: 'NS GREEN', NS_YELLOW: 'NS YELLOW', ALL_RED_AFTER_NS: 'ALL RED',
+    EW_GREEN: 'EW GREEN', EW_YELLOW: 'EW YELLOW', ALL_RED_AFTER_EW: 'ALL RED',
+    PED_WALK: 'WALK*', PED_CLEARANCE: 'PED CLEAR*',
+  };
+  const strip = el('phaseStrip');
+  strip.innerHTML = STATE_IDS.map(q =>
+    `<li data-state="${q}" data-tone="${STATES[q].tone}" class="${q.startsWith('PED') ? 'optional' : ''}" title="${q}">${short[q]}</li>`).join('');
+  phaseStripItems = Array.from(strip.querySelectorAll('li'));
+}
+
+function buildTestTargets() {
+  el('testTarget').innerHTML = STATE_IDS.map(q => `<option value="${q}">Jump to ${q}</option>`).join('');
+  el('testTarget').value = 'EW_GREEN';
+}
+
+function buildHistoryChart() {
+  const chart = el('historyChart');
+  chart.innerHTML = '<i></i>'.repeat(60);
+  historyBars = Array.from(chart.querySelectorAll('i'));
+}
+
+/* =====================================================================
+ * 11. SELF-VERIFICATION — computed proofs that the code obeys the maths
+ * ===================================================================== */
+
+function runSelfVerification() {
+  const results = [];
+  const contexts = [];
+  for (const P of [false, true]) for (const R of ['NS', 'EW']) contexts.push({ P, R });
+
+  // 1. δ is a total function (deterministic, never stuck)
+  const problems = [];
+  for (const q of STATE_IDS) {
+    for (const c of contexts) {
+      const n = TRANSITIONS.filter(t => t.from === q && t.guard(c)).length;
+      if (n !== 1) problems.push(`${q} (P=${+c.P}, R=${c.R}): ${n} edges`);
+    }
+  }
+  results.push({ pass: problems.length === 0, text: `δ is a function: exactly one next state for all ${STATE_IDS.length} states × ${contexts.length} memory values (${STATE_IDS.length * contexts.length} cases)`, detail: problems.join('; ') });
+
+  // 2. The diagram's edges are exactly the edges δ can produce
+  const produced = new Set();
+  for (const q of STATE_IDS) for (const c of contexts) { const e = delta(q, c); if (e) produced.add(e.id); }
+  const unused = TRANSITIONS.filter(t => !produced.has(t.id)).map(t => t.id);
+  results.push({ pass: unused.length === 0, text: `FSM diagram matches the code: all ${TRANSITIONS.length} drawn edges are produced by δ and δ produces no other edge`, detail: unused.length ? 'Unused: ' + unused.join(', ') : '' });
+
+  // 3. Every state is SAFE
+  const unsafe = STATE_IDS.filter(q => { const b = bitsOf(q); return !evaluateSafety(b.NS, b.EW, b.PED); });
+  results.push({ pass: unsafe.length === 0, text: `Every state satisfies SAFE = 1 (${STATE_IDS.length - unsafe.length}/${STATE_IDS.length})`, detail: unsafe.join(', ') });
+
+  // 4. Every edge passes the transition guard
+  const failing = TRANSITIONS.filter(t => !checkTransitionSafety(t.from, t.to).ok).map(t => t.id);
+  results.push({ pass: failing.length === 0, text: `Every edge passes the safety guard (${TRANSITIONS.length - failing.length}/${TRANSITIONS.length})`, detail: failing.join(', ') });
+
+  // 5. Right of way always changes through a clearance state (A = ∅)
+  const badSwitch = TRANSITIONS.filter(t => {
+    const a = activeSetOf(bitsOf(t.from)).join();
+    const b = activeSetOf(bitsOf(t.to)).join();
+    return a !== b && a !== '' && b !== '';
+  }).map(t => t.id);
+  results.push({ pass: badSwitch.length === 0, text: 'Right of way only changes through a clearance state with A = ∅ (yellow → all-red, walk → clearance)', detail: badSwitch.join(', ') });
+
+  // 6. Negative test: the guard must refuse a direct conflicting jump
+  const forbidden = [['NS_GREEN', 'EW_GREEN'], ['NS_YELLOW', 'EW_GREEN'], ['EW_YELLOW', 'NS_GREEN'], ['PED_WALK', 'NS_GREEN']];
+  const wronglyAllowed = forbidden.filter(([a, b]) => checkTransitionSafety(a, b).ok).map(p => p.join('→'));
+  results.push({ pass: wronglyAllowed.length === 0, text: `Negative test: the guard refuses ${forbidden.map(p => p.join(' → ')).join(', ')}`, detail: wronglyAllowed.join(', ') });
+
+  // 7. Truth table: the formula equals "at most one movement active" on all 8 rows
+  let agree = 0;
+  for (let i = 0; i < 8; i++) {
+    const NS = (i >> 2) & 1, EW = (i >> 1) & 1, PED = i & 1;
+    if (evaluateSafety(NS, EW, PED) === (NS + EW + PED <= 1)) agree++;
+  }
+  results.push({ pass: agree === 8, text: `Truth table: SAFE agrees with "at most one active movement" on ${agree}/8 rows (4 SAFE, 4 UNSAFE)` });
+
+  // 8. Relation properties
+  results.push({ pass: isSymmetric(CONFLICT_RELATION) && isIrreflexive(CONFLICT_RELATION, MOVEMENTS), text: 'Conflict relation C is symmetric and irreflexive' });
+
+  // 9. Reachability: breadth-first search from q₀
+  const seen = new Set([INITIAL_STATE]);
+  const queue = [INITIAL_STATE];
+  while (queue.length) {
+    const q = queue.shift();
+    for (const t of TRANSITIONS) if (t.from === q && !seen.has(t.to)) { seen.add(t.to); queue.push(t.to); }
+  }
+  results.push({ pass: seen.size === STATE_IDS.length, text: `Reachability (BFS from q₀): ${seen.size}/${STATE_IDS.length} states reachable, so no dead states` });
+
+  // 10. Graph colouring: K₃ needs 3 colours = number of service phases
+  const serviceStates = STATE_IDS.filter(q => STATES[q].kind === 'service').length;
+  const edgesInConflictGraph = CONFLICT_RELATION.length / 2;
+  results.push({ pass: edgesInConflictGraph === 3 && serviceStates === 3, text: `Conflict graph is K₃ (${edgesInConflictGraph} edges) → χ = 3; the FSM has exactly ${serviceStates} service phases` });
+
+  return results;
+}
+
+function renderSelfVerification(results) {
+  el('selfCheckList').innerHTML = results.map(r =>
+    `<li class="${r.pass ? 'pass' : 'fail'}"><span>${esc(r.text)}${r.detail ? `<small>${esc(r.detail)}</small>` : ''}</span></li>`).join('');
+  const failed = results.filter(r => !r.pass);
+  if (failed.length) console.error('Self-verification failed:', failed);
+  else console.info(`Self-verification: ${results.length}/${results.length} checks passed.`);
+}
+
+/* =====================================================================
+ * 12. EVENT BINDING & START-UP
+ * ===================================================================== */
+
+function bindEvents() {
+  el('btnStart').addEventListener('click', startSimulation);
+  el('btnPause').addEventListener('click', pauseSimulation);
+  el('btnResume').addEventListener('click', resumeSimulation);
+  el('btnReset').addEventListener('click', resetSimulation);
+  el('btnNext').addEventListener('click', manualNext);
+  el('btnPed').addEventListener('click', () => requestPedestrianCrossing('button'));
+  el('btnClearLog').addEventListener('click', clearLog);
+
+  document.querySelectorAll('input[name="mode"]').forEach(r => r.addEventListener('change', () => { if (r.checked) setMode(r.value); }));
+  document.querySelectorAll('input[name="speed"]').forEach(r => r.addEventListener('change', () => { if (r.checked) setSpeed(Number(r.value)); }));
+  el('volumeSelect').addEventListener('change', e => setVolume(e.target.value));
+  el('autoPedToggle').addEventListener('change', e => {
+    settings.autoPed = e.target.checked;
+    logEvent(`Random pedestrian requests ${settings.autoPed ? 'ON' : 'OFF'}`, 'system');
+    renderPanels();
+  });
+
+  el('timingForm').addEventListener('submit', e => { e.preventDefault(); applyTimings(); });
+  el('btnDefaultTimings').addEventListener('click', () => {
+    for (const f of TIMING_FIELDS) el(f.inputId).value = DEFAULT_TIMINGS[f.key];
+    applyTimings();
+  });
+  for (const f of TIMING_FIELDS) {
+    el(f.inputId).addEventListener('input', () => {
+      const r = validateTiming(el(f.inputId).value, f);
+      el(f.inputId).classList.toggle('invalid', !r.ok);
+      el('err-' + f.key).textContent = r.ok ? '' : r.msg;
+    });
+  }
+
+  el('btnTestJump').addEventListener('click', () => attemptForcedJump(el('testTarget').value));
+  el('btnTestVector').addEventListener('click', () => {
+    const [NS, EW, PED] = el('testVector').value.split(',').map(Number);
+    attemptConflictVector({ NS, EW, PED });
+  });
+
+  for (const m of MOVEMENTS) {
+    el('ev' + m).addEventListener('click', () => { evaluatorBits[m] = evaluatorBits[m] ? 0 : 1; renderEvaluator(); });
+  }
+
+  // Keyboard shortcuts: Space = start/pause/resume, N = next phase, P = pedestrian
+  document.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target instanceof Element && e.target.closest('input, select, textarea, button, summary, a')) return;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (!sim.started) startSimulation(); else if (sim.running) pauseSimulation(); else resumeSimulation();
+    } else if (e.key === 'n' || e.key === 'N') {
+      manualNext();
+    } else if (e.key === 'p' || e.key === 'P') {
+      requestPedestrianCrossing('button');
+    }
+  });
+
+  if ('ResizeObserver' in window) {
+    const intersectionObserver = new ResizeObserver(fitIntersection);
+    intersectionObserver.observe(el('intersectionWrap'));
+  }
+  window.addEventListener('resize', () => {
+    fitIntersection();
+    drawTimingDiagram();
+    positionSegThumbs();
+    updateNavInk();
+  });
+}
+
+function init() {
+  pedSignalNodes = Array.from(document.querySelectorAll('.ped-signal'));
+  buildPhaseStrip();
+  buildFsmDiagram();
+  buildTransitionTable();
+  buildDegreeTable();
+  buildConflictGraph();
+  buildRelationsPanel();
+  buildTruthTable();
+  buildTestTargets();
+  buildHistoryChart();
+  renderSelfVerification(runSelfVerification());
+  bindEvents();
+  setupNav();
+  setupReveal();
+  setupSpotlight();
+  fitIntersection();
+  logEvent('Simulator loaded — press Start Simulation', 'system');
+  renderEvaluator();
+  renderMovingObjects();
+  renderPanels();
+  // Widths change once the bundled fonts arrive: re-measure the sliding indicators.
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => { positionSegThumbs(); updateNavInk(); drawTimingDiagram(); });
+  }
+}
+
+init();
