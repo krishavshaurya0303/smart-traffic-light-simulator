@@ -8,6 +8,15 @@ controller never lets conflicting movements run together.
 
 > Educational simulator for a college project — **not** a certified traffic-control system for real roads.
 
+**Live demo:** https://krishavshaurya0303.github.io/smart-traffic-light-simulator/
+(If that link shows 404, GitHub Pages is not switched on yet — see below. Instant preview without Pages:
+https://raw.githack.com/krishavshaurya0303/smart-traffic-light-simulator/main/index.html, then click *Open the page*.)
+
+**Download the code:** on the GitHub page click **Code → Download ZIP**, unzip, and double-click `index.html`.
+
+**Switch on the live demo (once, by the repository owner):** repository **Settings → Pages → Build and deployment →
+Source: Deploy from a branch → Branch: `main`, folder `/ (root)` → Save**. The link above works 1–2 minutes later.
+
 ---
 
 ## 1. Objectives
