@@ -35,18 +35,30 @@ Source: Deploy from a branch → Branch: `main`, folder `/ (root)` → Save**. T
 | Structure | HTML5 |
 | Styling, layout, animation, responsiveness | CSS3 (grid, flexbox, keyframes, custom properties) |
 | Simulation logic, timers, diagrams | Plain JavaScript (ES2017+), inline SVG, one `<canvas>` (timing diagram) |
-| Fonts | Barlow Condensed, Barlow, JetBrains Mono, DSEG7 Classic — bundled in `fonts/` (SIL Open Font License, see `fonts/LICENSES.md`) |
+| Fonts | Archivo (variable weight + width), JetBrains Mono, DSEG7 Classic — bundled in `fonts/` (SIL Open Font License, see `fonts/LICENSES.md`) |
 | Backend / database / API keys / libraries / CDNs | **None** |
 
 ### Design
 
 The interface is styled like a traffic-signal controller cabinet at night: matte asphalt panels, road-paint
-white lettering in a highway-sign condensed typeface (Barlow Condensed), and **the only colours come from the
-signals themselves** — green, amber, red, pedestrian "walk" white and "don't walk" orange. Maths is set in
-JetBrains Mono; the phase countdown uses a seven-segment LED face (DSEG7) like a real pedestrian countdown timer.
+white lettering, and **the only colours come from the signals themselves** — green, amber, red, pedestrian
+"walk" white and "don't walk" orange. Type is Archivo, a variable font used wide and heavy (900, expanded) for
+titles and narrow (condensed) for road-sign style labels; maths is set in JetBrains Mono, and the phase countdown
+uses a seven-segment LED face (DSEG7) like a real pedestrian countdown timer.
+
+Two sections are written for people who have not studied the maths:
+
+* **Signal timings** — five cards (Go time, Finish crossing, Safety gap, Walk, Finish on foot) with a slider,
+  an exact-number box and a one-line explanation each, plus a bar showing one full cycle to scale with plain
+  facts ("each road gets 12 s of green in every 34 s", "the other road waits 19 s at red").
+* **How a traffic light thinks** — a scroll story: a small junction stays on screen while six steps scroll past,
+  and its lights, cars and pedestrians follow each step using the real output function λ and your timings.
 
 Motion (all disabled automatically when the operating system asks for reduced motion):
-lamp test when the simulation starts · light from each signal spilling onto the road · headlight beams and brake
+a car on a road down the right edge that drives as you scroll (turns round when you scroll up, brakes when you
+stop; each section has a small signal that turns green once passed) · the header signal cycling on its own until
+Start, then mirroring the North–South light · section titles rising word by word · lane markings and header
+moving with the scroll · a live marker running along the cycle bar · lamp test when the simulation starts · light from each signal spilling onto the road · headlight beams and brake
 lights · walking pedestrians · animated flow arrows on green · a light pulse around the map on every phase change ·
 a token that travels along the FSM diagram edge just taken · pulsing ring on the current state · flipping Boolean
 digits · counting statistics · new log lines sliding in · conflict-graph edges flashing when an unsafe test is
@@ -271,20 +283,24 @@ Refused requests are logged as **BLOCKED**, shown in red in the *Live Safety and
 | `drawTimingDiagram` | Canvas signal timing diagram (NS / EW / PED over the last 60 s) |
 | `animateToken`, `lampTest`, `setNumber`, `restartAnimation` | UI motion: FSM token, start-up lamp test, counting numbers, one-shot effects |
 | `positionSegThumbs`, `setupNav`, `setupReveal`, `setupSpotlight` | Sliding toggles, navigation underline, scroll reveal, panel highlight |
+| `previewTimings`, `syncTimingCards`, `renderTimingInsights`, `renderCyclePlayhead` | Timing sliders, the one-cycle bar, plain-language facts and the live marker |
+| `setupStory`, `setStoryStep`, `setStoryState` | The "How a traffic light thinks" scroll story (driven by λ from the model) |
+| `setupScrollExperience`, `buildRoadMarks`, `tickScrollUi`, `splitTitles` | Scroll road car, section signals, parallax, progress line, word-by-word titles |
 | `runSelfVerification` | Computed proofs listed on the page |
 
-## 11. Demonstration sequence for the faculty (about 8 minutes)
+## 11. Demonstration sequence for the faculty (about 10 minutes)
 
 1. **Open `index.html`.** Point at the header (READY, SAFE). Scroll to *Self-verification*: all 10 checks are ✓ and computed by the program.
 2. **Start Simulation.** Every lamp flashes once (lamp test). N–S cars move, green chevrons show the active flow, E–W cars wait at the stop line. Show the LED countdown in *Traffic Signal Information*.
 3. **Watch one change.** NS_GREEN → NS_YELLOW → ALL_RED_AFTER_NS → EW_GREEN. Show the event log, the highlighted FSM node, the token travelling along the edge, the dashed "next" edge, the highlighted truth-table row and A = {NS} → {NS} → ∅ → {EW}. Point at the **signal timing diagram** under the map: green bars on the NS and EW rows never overlap, and there is always a red gap (all-red) between them.
 4. **Pedestrian Request** during a green. Point out P = 1, the waiting pedestrians and "STOP — request pending". At the next all-red the walk starts, all vehicles stay red, R shows which direction resumes; clearance follows; then that direction gets green.
-5. **Speed 4×** to show queues growing and draining; switch Traffic to **Heavy** and show the queue bars, max queue and density.
-6. **Manual mode.** Press *Manual Next Phase* in green → yellow. Press it again at once → **REFUSED — clearance protected**. Wait, press again → all-red → next green.
-7. **Safety test.** From NS_GREEN choose *Jump to EW_GREEN* → refused with the failed checks. Choose *NS + EW green together* → **UNSAFE** in red, SAFE = 0 shown, lights unchanged, header still SAFE.
-8. **Timings.** Type `-5` for Green → error, nothing applied. Type `20` → applied from the next phase.
-9. **Pause / Resume / Reset.** Pause freezes everything; Reset restores the initial state, timers, queues and statistics.
-10. **Walk through the maths panels A–F** and the "How Discrete Mathematics Controls a Traffic Signal" section.
+5. **Signal timings.** Drag the Green slider: the big number, the cycle bar and the plain facts update at once; the change starts with the next phase. Then scroll through **How a traffic light thinks** to explain the cycle in everyday words.
+6. **Speed 4×** to show queues growing and draining; switch Traffic to **Heavy** and show the queue bars, max queue and density.
+7. **Manual mode.** Press *Manual Next Phase* in green → yellow. Press it again at once → **REFUSED — clearance protected**. Wait, press again → all-red → next green.
+8. **Safety test.** From NS_GREEN choose *Jump to EW_GREEN* → refused with the failed checks. Choose *NS + EW green together* → **UNSAFE** in red, SAFE = 0 shown, lights unchanged, header still SAFE.
+9. **Timings.** Type `-5` for Green → error, nothing applied. Type `20` → applied from the next phase.
+10. **Pause / Resume / Reset.** Pause freezes everything; Reset restores the initial state, timers, queues and statistics.
+11. **Walk through the maths panels A–F** and the "How Discrete Mathematics Controls a Traffic Signal" section.
 
 ## 12. Viva questions and answers
 

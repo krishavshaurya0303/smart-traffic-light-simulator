@@ -624,6 +624,7 @@ function applyTimings() {
   if (changed.length === 0) {
     status.textContent = 'No changes — these timings are already in use.';
     status.className = 'hint';
+    afterTimingsChange();
     return true;
   }
   settings.timings = next;
@@ -634,6 +635,7 @@ function applyTimings() {
     ? `Applied: ${summary}. They take effect from the next phase.`
     : `Applied: ${summary}.`;
   status.className = 'hint ok';
+  afterTimingsChange();
   renderPanels();
   return true;
 }
@@ -964,6 +966,7 @@ const evaluatorBits = { NS: 0, EW: 0, PED: 0 };
 
 function renderPanels() {
   drawTimingDiagram();
+  renderCyclePlayhead();
   renderHeader();
   renderIntersectionState();
   renderInfo();
@@ -1014,8 +1017,10 @@ function renderIntersectionState() {
   if (isx.dataset.ped !== signals.PED) isx.dataset.ped = signals.PED;
   const wrap = el('intersectionWrap');
   if (wrap.dataset.tone !== tone) wrap.dataset.tone = tone;
-  const logo = el('logoHead');
-  if (logo.dataset.state !== signals.NS) logo.dataset.state = signals.NS;
+  for (const head of [el('logoHead'), el('navHead')]) {
+    if (head.dataset.state !== signals.NS) head.dataset.state = signals.NS;
+    head.classList.toggle('idle', !sim.started);
+  }
   const tag = el('phaseTag');
   if (tag.dataset.tone !== tone) tag.dataset.tone = tone;
   setText('phaseTag', STATES[sim.state].name);
@@ -1390,7 +1395,9 @@ function drawTimingDiagram() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
 
-  const labelW = 40;
+  const wide = w >= 560;
+  const rowNames = wide ? ['North–South', 'East–West', 'Walk'] : ['N–S', 'E–W', 'Walk'];
+  const labelW = wide ? 84 : 42;
   const axisH = 16;
   const gap = 5;
   const rowH = (h - axisH - gap * 2) / 3;
@@ -1401,10 +1408,11 @@ function drawTimingDiagram() {
   const rowY = i => i * (rowH + gap);
 
   ctx.textBaseline = 'middle';
-  ctx.font = '700 14px "Barlow Condensed", "Barlow", sans-serif';
+  ctx.font = '700 13.5px "Archivo", sans-serif';
+  if ('fontStretch' in ctx) ctx.fontStretch = 'condensed';
   MOVEMENTS.forEach((m, i) => {
     ctx.fillStyle = '#9a968c';
-    ctx.fillText(m, 0, rowY(i) + rowH / 2 + 1);
+    ctx.fillText(rowNames[i].toUpperCase(), 0, rowY(i) + rowH / 2 + 1);
     ctx.fillStyle = '#0e0f12';
     ctx.fillRect(labelW, rowY(i), w - labelW, rowH);
   });
@@ -1443,10 +1451,298 @@ function drawTimingDiagram() {
     ctx.fillStyle = '#9a968c';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
-    ctx.font = '600 14px "Barlow", sans-serif';
+    if ('fontStretch' in ctx) ctx.fontStretch = 'normal';
+    ctx.font = '500 14px "Archivo", sans-serif';
     ctx.fillText('Press Start — the diagram scrolls as the signals change', labelW + (w - labelW) / 2, axisY / 2);
     ctx.textAlign = 'start';
   }
+}
+
+/* ---------- signal timings, in plain words ---------- */
+
+const CYCLE_ORDER = Object.freeze(['NS_GREEN', 'NS_YELLOW', 'ALL_RED_AFTER_NS', 'EW_GREEN', 'EW_YELLOW', 'ALL_RED_AFTER_EW']);
+const rangeIdOf = field => 'r' + field.inputId.slice(1);   // tGreen -> rGreen
+const fmtSec = v => (Math.round(v * 10) / 10).toString();
+
+/** The values typed or dragged so far (falls back to the applied value if a box is invalid). */
+function previewTimings() {
+  const values = {};
+  for (const f of TIMING_FIELDS) {
+    const r = validateTiming(el(f.inputId).value, f);
+    values[f.key] = r.ok ? r.value : settings.timings[f.key];
+  }
+  return values;
+}
+
+/** Updates the big numbers and slider fills on the timing cards. */
+function syncTimingCards(values, syncRanges) {
+  for (const f of TIMING_FIELDS) {
+    const range = el(rangeIdOf(f));
+    if (syncRanges) {
+      range.value = String(Math.round(values[f.key]));
+      el(f.inputId).value = String(values[f.key]);
+    }
+    const pct = ((Number(range.value) - f.min) / (f.max - f.min)) * 100;
+    range.style.setProperty('--fill', pct.toFixed(1) + '%');
+    const out = el('o-' + f.key);
+    const text = fmtSec(values[f.key]);
+    if (out.firstChild.nodeValue !== text) {
+      out.firstChild.nodeValue = text;
+      restartAnimation(out, 'bump');
+    }
+  }
+}
+
+let cycleKey = '';
+/** Draws the one-cycle bar and the plain-language facts underneath it. */
+function renderTimingInsights(values) {
+  const key = JSON.stringify(values);
+  if (key === cycleKey) return;
+  cycleKey = key;
+  const g = values.green, y = values.yellow, ar = values.allRed, walk = values.pedWalk, clear = values.pedClear;
+  const cycle = 2 * (g + y + ar);
+  const segs = [['green', g, 'N–S go'], ['yellow', y, ''], ['red', ar, ''], ['green', g, 'E–W go'], ['yellow', y, ''], ['red', ar, '']];
+  const bar = el('cycleBar');
+  if (!bar.children.length) {
+    bar.innerHTML = segs.map(([c]) => `<div class="seg" data-c="${c}"><span></span></div>`).join('') + '<i class="playhead"></i>';
+    el('cycleBarPed').innerHTML = '<div class="seg" data-c="walk"><span></span></div><div class="seg" data-c="dontwalk"><span></span></div><i class="playhead off"></i>';
+  }
+  Array.from(bar.querySelectorAll('.seg')).forEach((seg, i) => {
+    const [, secs, label] = segs[i];
+    seg.style.flexGrow = String(secs);
+    seg.firstChild.textContent = label ? `${label} ${fmtSec(secs)} s` : `${fmtSec(secs)} s`;
+    seg.classList.toggle('tiny', secs / cycle < 0.035);
+    seg.title = `${label || (segs[i][0] === 'yellow' ? 'Yellow' : 'All-red')}: ${fmtSec(secs)} s`;
+  });
+  bar.style.setProperty('--cycle', cycle + 's');
+  const ped = el('cycleBarPed');
+  ped.style.width = Math.min(100, ((walk + clear) / cycle) * 100).toFixed(1) + '%';
+  const [walkSeg, clearSeg] = ped.querySelectorAll('.seg');
+  walkSeg.style.flexGrow = String(walk);
+  clearSeg.style.flexGrow = String(clear);
+  walkSeg.firstChild.textContent = `Walk ${fmtSec(walk)} s`;
+  clearSeg.firstChild.textContent = `${fmtSec(clear)} s`;
+  setText('cycleTotal', fmtSec(cycle));
+  const red = cycle - g - y;
+  setHTML('cycleFacts', [
+    `Each road gets <b>${fmtSec(g)} s</b> of green in every <b>${fmtSec(cycle)} s</b> cycle.`,
+    `While one road goes, the other waits at red for <b>${fmtSec(red)} s</b>.`,
+    `<b>${fmtSec(2 * (y + ar))} s</b> of every cycle are safety gaps (yellow + all-red) — they are what prevents crashes.`,
+    `A pedestrian request adds <b>${fmtSec(walk + clear)} s</b>, once, at the next all-red.`,
+  ].map(t => `<li>${t}</li>`).join(''));
+}
+
+function updateTimingPreview() {
+  const values = previewTimings();
+  syncTimingCards(values, false);
+  renderTimingInsights(values);
+}
+
+function afterTimingsChange() {
+  syncTimingCards(settings.timings, false);
+  renderTimingInsights(previewTimings());
+  renderStoryNumbers();
+}
+
+/** Moves the white marker on the cycle bar to where the live signal is. */
+function renderCyclePlayhead() {
+  const bar = el('cycleBar');
+  const head = bar.querySelector('.playhead');
+  const pedHead = el('cycleBarPed').querySelector('.playhead');
+  if (!head || !pedHead) return;
+  bar.classList.toggle('idle', !sim.started);
+  if (!sim.started) {
+    head.classList.remove('off');
+    head.style.left = '';
+    pedHead.classList.add('off');
+    return;
+  }
+  const t = settings.timings;
+  const durs = [t.green, t.yellow, t.allRed, t.green, t.yellow, t.allRed];
+  const idx = CYCLE_ORDER.indexOf(sim.state);
+  if (idx >= 0) {
+    const before = durs.slice(0, idx).reduce((a, b) => a + b, 0);
+    const frac = (before + Math.min(sim.phaseElapsed, durs[idx])) / durs.reduce((a, b) => a + b, 0);
+    head.style.left = (frac * 100).toFixed(2) + '%';
+    head.classList.remove('off');
+    pedHead.classList.add('off');
+  } else {
+    const done = sim.state === 'PED_WALK' ? Math.min(sim.phaseElapsed, t.pedWalk) : t.pedWalk + Math.min(sim.phaseElapsed, t.pedClear);
+    pedHead.style.left = ((done / (t.pedWalk + t.pedClear)) * 100).toFixed(2) + '%';
+    pedHead.classList.remove('off');
+    head.classList.add('off');
+  }
+}
+
+/* ---------- "How a traffic light thinks": scroll story ---------- */
+
+let storyStep = 0;
+let storyCycleTimer = 0;
+
+/** Shows one FSM state in the story junction, using the real output function λ. */
+function setStoryState(state) {
+  const visual = el('storyVisual');
+  const signals = STATES[state].signals;
+  visual.dataset.ns = signals.NS;
+  visual.dataset.ew = signals.EW;
+  visual.dataset.ped = signals.PED;
+  const phase = el('storyPhase');
+  phase.dataset.tone = STATES[state].tone;
+  phase.textContent = STATES[state].name;
+  const A = activeSetOf(bitsOf(state));
+  const who = { NS: 'North–South cars', EW: 'East–West cars', PED: 'pedestrians' };
+  el('storyWho').textContent = A.length ? `Who may go: ${A.map(m => who[m]).join(', ')}` : 'Who may go: nobody — the junction empties';
+}
+
+function setStoryStep(n) {
+  if (n === storyStep) return;
+  storyStep = n;
+  const steps = Array.from(document.querySelectorAll('.story-step'));
+  steps.forEach(step => step.classList.toggle('active', Number(step.dataset.step) === n));
+  Array.from(el('storyDots').children).forEach((dot, i) => dot.classList.toggle('on', i < n));
+  el('storyVisual').dataset.step = String(n);
+  clearInterval(storyCycleTimer);
+  const state = steps[n - 1].dataset.state;
+  if (state === 'CYCLE') {
+    let i = 0;
+    setStoryState(CYCLE_ORDER[0]);
+    storyCycleTimer = setInterval(() => { i = (i + 1) % CYCLE_ORDER.length; setStoryState(CYCLE_ORDER[i]); }, 1300);
+  } else {
+    setStoryState(state);
+  }
+}
+
+function renderStoryNumbers() {
+  const t = settings.timings;
+  const cycle = 2 * (t.green + t.yellow + t.allRed);
+  document.querySelectorAll('.story-card [data-t]').forEach(b => {
+    b.textContent = fmtSec(b.dataset.t === 'cycle' ? cycle : t[b.dataset.t]);
+  });
+}
+
+function setupStory() {
+  const steps = document.querySelectorAll('.story-step');
+  if ('IntersectionObserver' in window) {
+    const storyObserver = new IntersectionObserver(entries => {
+      for (const entry of entries) if (entry.isIntersecting) setStoryStep(Number(entry.target.dataset.step));
+    }, { rootMargin: window.matchMedia('(max-width: 860px)').matches ? '-66% 0px -26% 0px' : '-45% 0px -45% 0px' });
+    steps.forEach(step => storyObserver.observe(step));
+  }
+  setStoryStep(1);
+  renderStoryNumbers();
+}
+
+/* ---------- scroll experience: road car, parallax, progress ---------- */
+
+const scrollUi = { lastY: 0, dir: 1, carY: 12, raf: 0, brakeTimer: 0, marks: [], laneRules: [], rebuildTimer: 0 };
+const scrollMax = () => Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+const carTrackY = (p, height) => 12 + p * (height - 12 - 44);
+
+/** One small signal per section on the road; it turns green once the car has passed it. */
+function buildRoadMarks() {
+  const road = el('scrollRoad');
+  const holder = el('srMarks');
+  holder.textContent = '';
+  scrollUi.marks = [];
+  if (!road || !road.offsetWidth) return;
+  const height = road.clientHeight;
+  const max = scrollMax();
+  document.querySelectorAll('#navLinks a').forEach(link => {
+    const target = document.querySelector(link.getAttribute('href'));
+    if (!target) return;
+    const top = target.getBoundingClientRect().top + window.scrollY - 70;
+    const p = Math.min(1, Math.max(0, top / max));
+    const mark = document.createElement('button');
+    mark.type = 'button';
+    mark.className = 'sr-mark';
+    mark.tabIndex = -1;
+    mark.style.top = (carTrackY(p, height) + 16).toFixed(0) + 'px';
+    mark.innerHTML = '<span></span><i></i>';
+    mark.firstChild.textContent = link.textContent;
+    mark.addEventListener('click', () => target.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth' }));
+    holder.appendChild(mark);
+    scrollUi.marks.push({ p, mark });
+  });
+  requestScrollTick();
+}
+
+function requestScrollTick() {
+  if (!scrollUi.raf) scrollUi.raf = requestAnimationFrame(tickScrollUi);
+}
+
+function onScrollUi() {
+  const y = window.scrollY;
+  if (y !== scrollUi.lastY) scrollUi.dir = y > scrollUi.lastY ? 1 : -1;
+  scrollUi.lastY = y;
+  const car = el('srCar');
+  car.classList.remove('braking');
+  clearTimeout(scrollUi.brakeTimer);
+  scrollUi.brakeTimer = setTimeout(() => car.classList.add('braking'), 160);
+  requestScrollTick();
+}
+
+function tickScrollUi() {
+  scrollUi.raf = 0;
+  const y = window.scrollY;
+  const p = Math.min(1, Math.max(0, y / scrollMax()));
+
+  // Header drifts up and fades as the page scrolls (parallax)
+  const brand = document.querySelector('.app-header .brand');
+  if (y < 700 && !reduceMotion) {
+    brand.style.transform = `translateY(${(y * 0.3).toFixed(1)}px)`;
+    brand.style.opacity = Math.max(0, 1 - y / 360).toFixed(3);
+  }
+  el('sectionNav').classList.toggle('scrolled', y > 160);
+  el('navProgress').style.transform = `scaleX(${p.toFixed(4)})`;
+
+  // Lane markings under section titles slide with the scroll
+  for (const rule of scrollUi.laneRules) rule.style.backgroundPosition = `${(-y * 0.6).toFixed(0)}px 0`;
+
+  // Story progress rail
+  const steps = el('storySteps');
+  if (steps) {
+    const r = steps.getBoundingClientRect();
+    const frac = Math.min(1, Math.max(0, (window.innerHeight * 0.5 - r.top) / r.height));
+    el('storyRail').style.transform = `scaleY(${frac.toFixed(4)})`;
+  }
+
+  // The car on the road (desktop only)
+  const road = el('scrollRoad');
+  let moving = false;
+  if (road && road.offsetWidth) {
+    const target = carTrackY(p, road.clientHeight);
+    scrollUi.carY += (target - scrollUi.carY) * (reduceMotion ? 1 : 0.18);
+    if (Math.abs(target - scrollUi.carY) < 0.3) scrollUi.carY = target; else moving = true;
+    el('srCarWrap').style.transform = `translateY(${scrollUi.carY.toFixed(1)}px)`;
+    el('srCar').style.transform = `rotate(${scrollUi.dir > 0 ? 180 : 0}deg)`;
+    el('srLane').style.backgroundPosition = `0 ${(-y * 0.9).toFixed(0)}px`;
+    const carP = (scrollUi.carY - 12) / Math.max(1, road.clientHeight - 56);
+    for (const m of scrollUi.marks) m.mark.classList.toggle('passed', carP >= m.p - 0.001);
+  }
+  if (moving) requestScrollTick();
+}
+
+function setupScrollExperience() {
+  scrollUi.laneRules = Array.from(document.querySelectorAll('.lane-rule'));
+  el('srCar').classList.add('braking');
+  window.addEventListener('scroll', onScrollUi, { passive: true });
+  const rebuild = () => { clearTimeout(scrollUi.rebuildTimer); scrollUi.rebuildTimer = setTimeout(buildRoadMarks, 200); };
+  window.addEventListener('resize', rebuild);
+  if ('ResizeObserver' in window) {
+    const pageObserver = new ResizeObserver(rebuild);
+    pageObserver.observe(document.querySelector('main'));
+  }
+  buildRoadMarks();
+  requestScrollTick();
+}
+
+/** Wraps each word of the big section titles so they can rise in one by one. */
+function splitTitles() {
+  document.querySelectorAll('.section-title h2').forEach(h => {
+    const text = h.textContent.trim();
+    h.setAttribute('aria-label', text);
+    h.innerHTML = text.split(/\s+/).map((w, i) => `<span class="w" aria-hidden="true"><span style="--i:${i}">${esc(w)}</span></span>`).join(' ');
+  });
 }
 
 /* ---------- motion helpers (UI only; they never touch the simulation) ---------- */
@@ -1920,11 +2216,21 @@ function bindEvents() {
     applyTimings();
   });
   for (const f of TIMING_FIELDS) {
+    const range = el(rangeIdOf(f));
     el(f.inputId).addEventListener('input', () => {
       const r = validateTiming(el(f.inputId).value, f);
       el(f.inputId).classList.toggle('invalid', !r.ok);
       el('err-' + f.key).textContent = r.ok ? '' : r.msg;
+      if (r.ok) range.value = String(Math.round(r.value));
+      updateTimingPreview();
     });
+    range.addEventListener('input', () => {
+      el(f.inputId).value = range.value;
+      el(f.inputId).classList.remove('invalid');
+      el('err-' + f.key).textContent = '';
+      updateTimingPreview();
+    });
+    range.addEventListener('change', () => applyTimings());
   }
 
   el('btnTestJump').addEventListener('click', () => attemptForcedJump(el('testTarget').value));
@@ -1976,9 +2282,13 @@ function init() {
   buildHistoryChart();
   renderSelfVerification(runSelfVerification());
   bindEvents();
+  splitTitles();
   setupNav();
   setupReveal();
   setupSpotlight();
+  setupStory();
+  updateTimingPreview();
+  setupScrollExperience();
   fitIntersection();
   logEvent('Simulator loaded — press Start Simulation', 'system');
   renderEvaluator();
@@ -1986,7 +2296,7 @@ function init() {
   renderPanels();
   // Widths change once the bundled fonts arrive: re-measure the sliding indicators.
   if (document.fonts && document.fonts.ready) {
-    document.fonts.ready.then(() => { positionSegThumbs(); updateNavInk(); drawTimingDiagram(); });
+    document.fonts.ready.then(() => { positionSegThumbs(); updateNavInk(); drawTimingDiagram(); buildRoadMarks(); });
   }
 }
 

@@ -29,7 +29,7 @@
 </svg>
 
 <!-- ===================== A. HEADER ===================== -->
-<header class="app-header">
+<header class="app-header" id="top">
   <div class="header-inner">
     <div class="brand">
       <div class="logo-head rise" style="--d:0" id="logoHead" data-state="GREEN" aria-hidden="true"><i class="r"></i><i class="y"></i><i class="g"></i></div>
@@ -51,18 +51,28 @@
   </div>
 </header>
 
-<nav class="section-nav" aria-label="Sections">
+<nav class="section-nav" id="sectionNav" aria-label="Sections">
+  <a class="nav-brand" href="#top" aria-label="Back to top"><span class="mini-head" id="navHead" data-state="GREEN"><i class="r"></i><i class="y"></i><i class="g"></i></span></a>
   <div class="nav-links" id="navLinks">
     <a href="#simulator">Simulator</a>
+    <a href="#timings">Timings</a>
+    <a href="#story">How it works</a>
     <a href="#monitor">Safety monitor</a>
     <a href="#stats">Statistics</a>
-    <a href="#log">Event log</a>
     <a href="#math">Discrete maths</a>
-    <a href="#learn">How it works</a>
+    <a href="#learn">Maths lesson</a>
     <span class="nav-ink" id="navInk" aria-hidden="true"></span>
   </div>
   <div class="nav-status" aria-hidden="true"><span id="navState">q = NS_GREEN</span><span class="nav-safe safe" id="navSafety">SAFE</span></div>
+  <div class="nav-progress" aria-hidden="true"><i id="navProgress"></i></div>
 </nav>
+
+<!-- A road down the right edge: the car drives as you scroll; each section has a light -->
+<aside class="scroll-road" id="scrollRoad" aria-hidden="true">
+  <div class="sr-lane" id="srLane"></div>
+  <div class="sr-marks" id="srMarks"></div>
+  <div class="sr-carwrap" id="srCarWrap"><div class="vehicle sr-car" id="srCar"><i class="beam"></i><i class="lights front"></i><i class="lights rear"></i></div></div>
+</aside>
 
 <main>
 
@@ -274,28 +284,192 @@
           </div>
         </div>
 
-        <details class="timings" open>
-          <summary>Signal timings <span>seconds</span></summary>
-          <form id="timingForm" novalidate>
-            <div class="timing-grid">
-              <label>Green <input type="number" id="tGreen" step="any" inputmode="decimal" value="12"><small class="err" id="err-green"></small></label>
-              <label>Yellow <input type="number" id="tYellow" step="any" inputmode="decimal" value="3"><small class="err" id="err-yellow"></small></label>
-              <label>All-red <input type="number" id="tAllRed" step="any" inputmode="decimal" value="2"><small class="err" id="err-allRed"></small></label>
-              <label>Walk <input type="number" id="tPedWalk" step="any" inputmode="decimal" value="8"><small class="err" id="err-pedWalk"></small></label>
-              <label>Ped clear <input type="number" id="tPedClear" step="any" inputmode="decimal" value="3"><small class="err" id="err-pedClear"></small></label>
-            </div>
-            <div class="btn-grid two">
-              <button type="submit" class="btn" id="btnApplyTimings">Apply timings</button>
-              <button type="button" class="btn ghost" id="btnDefaultTimings">Restore defaults</button>
-            </div>
-            <p class="hint" id="timingStatus">New values take effect from the next phase, so the running phase is never cut short.</p>
-          </form>
-        </details>
+      </div>
+      <!-- 10. Event log -->
+      <div class="panel log-panel rise" style="--d:6" id="log">
+        <div class="panel-head"><h2>Event log</h2><span class="muted" id="logCount">0 events</span><button class="btn small ghost" id="btnClearLog">Clear Log</button></div>
+        <ol class="event-log" id="eventLog" aria-live="polite"></ol>
       </div>
     </div>
   </section>
 
-  <!-- ===================== Monitor + Stats + Log ===================== -->
+  <!-- ===================== Signal timings, in plain words ===================== -->
+  <section class="panel timings-panel reveal" id="timings">
+    <div class="panel-head">
+      <h2>Signal timings</h2>
+      <span class="head-note">How long each light stays on. Drag a slider, or type an exact number.</span>
+    </div>
+    <form id="timingForm" novalidate>
+      <div class="timing-cards">
+          <div class="tcard" data-color="green">
+            <div class="tcard-top"><span class="tlamp"></span><div class="tname"><b>Green</b><small>Go time</small></div><output class="tval" id="o-green" for="rGreen">12<span>s</span></output></div>
+            <p class="tdesc">How long one road gets to drive before it has to stop.</p>
+            <input class="trange" type="range" id="rGreen" min="5" max="60" step="1" value="12" aria-label="Green time in seconds">
+            <div class="trange-scale"><span>5 s</span><span>60 s</span></div>
+            <label class="texact">Exact <input type="number" id="tGreen" step="any" inputmode="decimal" value="12"><span>s</span></label>
+            <small class="err" id="err-green"></small>
+          </div>
+          <div class="tcard" data-color="yellow">
+            <div class="tcard-top"><span class="tlamp"></span><div class="tname"><b>Yellow</b><small>Finish crossing</small></div><output class="tval" id="o-yellow" for="rYellow">3<span>s</span></output></div>
+            <p class="tdesc">A warning before red. No new car enters; cars already in the junction get out.</p>
+            <input class="trange" type="range" id="rYellow" min="2" max="10" step="1" value="3" aria-label="Yellow time in seconds">
+            <div class="trange-scale"><span>2 s</span><span>10 s</span></div>
+            <label class="texact">Exact <input type="number" id="tYellow" step="any" inputmode="decimal" value="3"><span>s</span></label>
+            <small class="err" id="err-yellow"></small>
+          </div>
+          <div class="tcard" data-color="red">
+            <div class="tcard-top"><span class="tlamp"></span><div class="tname"><b>All-red</b><small>Safety gap</small></div><output class="tval" id="o-allRed" for="rAllRed">2<span>s</span></output></div>
+            <p class="tdesc">Every light is red, so the junction is empty before the other road starts.</p>
+            <input class="trange" type="range" id="rAllRed" min="1" max="10" step="1" value="2" aria-label="All-red time in seconds">
+            <div class="trange-scale"><span>1 s</span><span>10 s</span></div>
+            <label class="texact">Exact <input type="number" id="tAllRed" step="any" inputmode="decimal" value="2"><span>s</span></label>
+            <small class="err" id="err-allRed"></small>
+          </div>
+          <div class="tcard" data-color="walk">
+            <div class="tcard-top"><span class="tlamp"></span><div class="tname"><b>Walk</b><small>People start crossing</small></div><output class="tval" id="o-pedWalk" for="rPedWalk">8<span>s</span></output></div>
+            <p class="tdesc">Shown after someone presses the button. Every car is stopped.</p>
+            <input class="trange" type="range" id="rPedWalk" min="4" max="60" step="1" value="8" aria-label="Walk time in seconds">
+            <div class="trange-scale"><span>4 s</span><span>60 s</span></div>
+            <label class="texact">Exact <input type="number" id="tPedWalk" step="any" inputmode="decimal" value="8"><span>s</span></label>
+            <small class="err" id="err-pedWalk"></small>
+          </div>
+          <div class="tcard" data-color="dontwalk">
+            <div class="tcard-top"><span class="tlamp"></span><div class="tname"><b>Ped clear</b><small>Finish on foot</small></div><output class="tval" id="o-pedClear" for="rPedClear">3<span>s</span></output></div>
+            <p class="tdesc">Flashing hand: people already on the zebra finish; nobody new starts.</p>
+            <input class="trange" type="range" id="rPedClear" min="2" max="20" step="1" value="3" aria-label="Ped clear time in seconds">
+            <div class="trange-scale"><span>2 s</span><span>20 s</span></div>
+            <label class="texact">Exact <input type="number" id="tPedClear" step="any" inputmode="decimal" value="3"><span>s</span></label>
+            <small class="err" id="err-pedClear"></small>
+          </div>
+      </div>
+
+      <div class="cycle">
+        <div class="cycle-head">
+          <div><b>One full cycle</b><small>what the timings above add up to — the white marker is the live signal</small></div>
+          <div class="cycle-total"><span id="cycleTotal">34</span><small>s</small></div>
+        </div>
+        <div class="cycle-bar" id="cycleBar" aria-hidden="true"></div>
+        <div class="cycle-ped" aria-hidden="true"><span class="cycle-ped-label">+ only when the button is pressed</span><div class="cycle-bar ped" id="cycleBarPed"></div></div>
+        <ul class="cycle-facts" id="cycleFacts"></ul>
+      </div>
+
+      <div class="timing-actions">
+        <button type="submit" class="btn" id="btnApplyTimings">Apply timings</button>
+        <button type="button" class="btn ghost" id="btnDefaultTimings">Restore defaults</button>
+        <p class="hint" id="timingStatus">Sliders apply as soon as you let go; typed values apply when you press Apply. A change starts with the next phase, so the running light is never cut short.</p>
+      </div>
+    </form>
+  </section>
+
+  <!-- ===================== How it works, in plain words (scroll story) ===================== -->
+  <section class="story-section" id="story">
+    <div class="section-title reveal">
+      <h2>How a traffic light thinks</h2>
+      <p>Scroll slowly. The junction on the left follows the steps on the right, using the same timings as the simulator — change them above and the numbers here change too.</p>
+      <div class="lane-rule" aria-hidden="true"></div>
+    </div>
+    <div class="story">
+      <div class="story-visual" id="storyVisual" data-ns="GREEN" data-ew="RED" data-ped="STOP" data-step="1">
+        <div class="story-frame">
+            <svg class="story-svg" viewBox="0 0 400 400" role="img" aria-label="Small junction showing which road may go in each step">
+            <defs>
+            <pattern id="zbH" width="10" height="22" patternUnits="userSpaceOnUse"><rect width="5" height="22" fill="#dcd8cc"/></pattern>
+            <pattern id="zbV" width="22" height="10" patternUnits="userSpaceOnUse"><rect width="22" height="5" fill="#dcd8cc"/></pattern>
+            <symbol id="svCar" viewBox="0 0 16 28"><rect width="16" height="28" rx="4.5"/><rect x="2.5" y="5" width="11" height="6" rx="2" fill="#0c1119"/><rect x="3" y="19.5" width="10" height="4" rx="1.5" fill="#0c1119" opacity=".8"/><rect x="1" y="0.6" width="3" height="2" rx="1" fill="#fffbe8"/><rect x="12" y="0.6" width="3" height="2" rx="1" fill="#fffbe8"/></symbol>
+            <marker id="svArrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#22e38c"/></marker>
+            </defs>
+            <rect width="400" height="400" fill="#1a1b1e"/>
+            <g class="sv-blocks">
+            <rect x="-20" y="-20" width="166" height="166" rx="16" fill="#2a2b30"/><rect x="-20" y="-20" width="159" height="159" rx="12" fill="#111a14"/>
+            <rect x="254" y="-20" width="166" height="166" rx="16" fill="#2a2b30"/><rect x="261" y="-20" width="159" height="159" rx="12" fill="#111a14"/>
+            <rect x="-20" y="254" width="166" height="166" rx="16" fill="#2a2b30"/><rect x="-20" y="261" width="159" height="159" rx="12" fill="#111a14"/>
+            <rect x="254" y="254" width="166" height="166" rx="16" fill="#2a2b30"/><rect x="261" y="261" width="159" height="159" rx="12" fill="#111a14"/>
+            <rect x="20" y="22" width="78" height="56" rx="4" fill="#1d1f25"/><rect x="300" y="300" width="74" height="60" rx="4" fill="#1d1f25"/>
+            <circle cx="330" cy="50" r="18" fill="#173a25"/><circle cx="58" cy="336" r="16" fill="#173a25"/>
+            </g>
+            <g stroke="#d6aa2a" stroke-width="3" stroke-dasharray="12 9" opacity=".7"><path d="M200 0 V112 M200 288 V400 M0 200 H112 M288 200 H400"/></g>
+            <rect class="sv-zebra" x="146" y="117" width="108" height="22" fill="url(#zbH)"/><rect class="sv-zebra" x="146" y="261" width="108" height="22" fill="url(#zbH)"/>
+            <rect class="sv-zebra" x="117" y="146" width="22" height="108" fill="url(#zbV)"/><rect class="sv-zebra" x="261" y="146" width="22" height="108" fill="url(#zbV)"/>
+            <g stroke="#e2ded2" stroke-width="3"><path d="M202 113 H252 M148 287 H198 M287 202 V252 M113 148 V198"/></g>
+            <g class="sv-arrows ns"><path d="M227 10 V390" marker-end="url(#svArrow)"/><path d="M173 390 V10" marker-end="url(#svArrow)"/></g>
+            <g class="sv-arrows ew"><path d="M390 227 H10" marker-end="url(#svArrow)"/><path d="M10 173 H390" marker-end="url(#svArrow)"/></g>
+            <g class="sv-cars ns-move"><g class="drive-s"><use href="#svCar" x="219" y="-54" width="16" height="28" fill="#e8e6e1" transform="rotate(180 227 -40)"/></g><g class="drive-s d2"><use href="#svCar" x="219" y="-54" width="16" height="28" fill="#b3262e" transform="rotate(180 227 -40)"/></g><g class="drive-n"><use href="#svCar" x="165" y="426" width="16" height="28" fill="#2f5d9e" transform="rotate(0 173 440)"/></g><g class="drive-n d2"><use href="#svCar" x="165" y="426" width="16" height="28" fill="#c9b38a" transform="rotate(0 173 440)"/></g></g>
+            <g class="sv-cars ew-move"><g class="drive-w"><use href="#svCar" x="432" y="213" width="16" height="28" fill="#2f8f8a" transform="rotate(-90 440 227)"/></g><g class="drive-w d2"><use href="#svCar" x="432" y="213" width="16" height="28" fill="#e8e6e1" transform="rotate(-90 440 227)"/></g><g class="drive-e"><use href="#svCar" x="-48" y="159" width="16" height="28" fill="#e0a526" transform="rotate(90 -40 173)"/></g><g class="drive-e d2"><use href="#svCar" x="-48" y="159" width="16" height="28" fill="#8a9099" transform="rotate(90 -40 173)"/></g></g>
+            <g class="sv-cars ns-wait"><use href="#svCar" x="219" y="80" width="16" height="28" fill="#e8e6e1" transform="rotate(180 227 94)"/><use href="#svCar" x="219" y="44" width="16" height="28" fill="#b3262e" transform="rotate(180 227 58)"/><use href="#svCar" x="165" y="292" width="16" height="28" fill="#2f5d9e" transform="rotate(0 173 306)"/><use href="#svCar" x="165" y="328" width="16" height="28" fill="#c9b38a" transform="rotate(0 173 342)"/></g>
+            <g class="sv-cars ew-wait"><use href="#svCar" x="298" y="213" width="16" height="28" fill="#2f8f8a" transform="rotate(-90 306 227)"/><use href="#svCar" x="334" y="213" width="16" height="28" fill="#e8e6e1" transform="rotate(-90 342 227)"/><use href="#svCar" x="86" y="159" width="16" height="28" fill="#e0a526" transform="rotate(90 94 173)"/><use href="#svCar" x="50" y="159" width="16" height="28" fill="#8a9099" transform="rotate(90 58 173)"/></g>
+            <g class="sv-peds"><circle class="p1" cx="150" cy="128" r="5"/><circle class="p2" cx="250" cy="272" r="5"/><circle class="p3" cx="128" cy="250" r="5"/><circle class="p4" cx="272" cy="150" r="5"/></g>
+            <g class="sv-head ns-head"><rect x="264" y="40" width="26" height="70" rx="6"/><circle class="l-r" cx="277" cy="55" r="7.5"/><circle class="l-y" cx="277" cy="75" r="7.5"/><circle class="l-g" cx="277" cy="95" r="7.5"/><text x="277" y="128">N–S</text></g>
+            <g class="sv-head ew-head"><rect x="110" y="290" width="26" height="70" rx="6"/><circle class="l-r" cx="123" cy="305" r="7.5"/><circle class="l-y" cx="123" cy="325" r="7.5"/><circle class="l-g" cx="123" cy="345" r="7.5"/><text x="123" y="378">E–W</text></g>
+            <g class="sv-ped-signal"><rect x="94" y="94" width="26" height="26" rx="5"/><use class="hand" href="#i-hand" x="98" y="98" width="18" height="18"/><use class="walk" href="#i-walk" x="98" y="98" width="18" height="18"/></g>
+            </svg>
+        </div>
+        <div class="story-caption">
+          <span class="story-phase" id="storyPhase" data-tone="green">North–South GREEN</span>
+          <span class="story-who" id="storyWho">Who may go: North–South cars</span>
+        </div>
+        <ol class="story-dots" id="storyDots" aria-hidden="true"><li class="on"></li><li></li><li></li><li></li><li></li><li></li></ol>
+      </div>
+      <div class="story-steps" id="storySteps">
+        <div class="story-rail" aria-hidden="true"><i id="storyRail"></i></div>
+        <article class="story-step active" data-step="1" data-state="NS_GREEN">
+          <div class="story-card">
+            <span class="story-count">Step 1 of 6</span>
+            <h3>North–South goes</h3>
+            <p>Cars driving north or south get a green light for <b data-t="green">12</b> seconds. Every other light is red, so nobody crosses their path.</p>
+            <p class="story-maths mono">A = {NS} — only one movement is active.</p>
+            
+          </div>
+        </article>
+        <article class="story-step" data-step="2" data-state="NS_YELLOW">
+          <div class="story-card">
+            <span class="story-count">Step 2 of 6</span>
+            <h3>Yellow: finish crossing</h3>
+            <p>For <b data-t="yellow">3</b> seconds the light is yellow. No new car should enter; cars already inside the junction drive out.</p>
+            <p class="story-maths mono">Yellow still belongs to North–South, so NS = 1.</p>
+            
+          </div>
+        </article>
+        <article class="story-step" data-step="3" data-state="ALL_RED_AFTER_NS">
+          <div class="story-card">
+            <span class="story-count">Step 3 of 6</span>
+            <h3>Everyone stops for a moment</h3>
+            <p>For <b data-t="allRed">2</b> seconds every light is red. It looks like wasted time, but it makes sure the junction is empty before the other road starts.</p>
+            <p class="story-maths mono">A = ∅ — the empty set. This gap is what prevents crashes.</p>
+            
+          </div>
+        </article>
+        <article class="story-step" data-step="4" data-state="EW_GREEN">
+          <div class="story-card">
+            <span class="story-count">Step 4 of 6</span>
+            <h3>Now East–West goes</h3>
+            <p>The other road gets <b data-t="green">12</b> seconds of green, followed by the same yellow and all-red safety gap.</p>
+            <p class="story-maths mono">δ(ALL_RED_AFTER_NS, T) = EW_GREEN when nobody pressed the button.</p>
+            
+          </div>
+        </article>
+        <article class="story-step" data-step="5" data-state="PED_WALK">
+          <div class="story-card">
+            <span class="story-count">Step 5 of 6</span>
+            <h3>Pedestrians get their turn</h3>
+            <p>If someone pressed the button, the next all-red turns into a walk: <b data-t="pedWalk">8</b> seconds to step onto the zebra crossing, then <b data-t="pedClear">3</b> seconds to finish. No car moves.</p>
+            <p class="story-maths mono">P = 1 sends the machine to PED_WALK instead of the next green.</p>
+            
+          </div>
+        </article>
+        <article class="story-step" data-step="6" data-state="CYCLE">
+          <div class="story-card">
+            <span class="story-count">Step 6 of 6</span>
+            <h3>Repeat — safely, forever</h3>
+            <p>One full cycle takes <b data-t="cycle">34</b> seconds. Before every change, the computer checks one rule: two directions that cross can never be green at the same time.</p>
+            <p class="story-maths mono">SAFE = ¬(NS ∧ EW) ∧ ¬(NS ∧ PED) ∧ ¬(EW ∧ PED)</p>
+            <a class="btn small story-cta" href="#simulator">Try it in the simulator</a>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== Monitor + Stats ===================== -->
   <section class="ops-grid">
 
     <!-- 9. Live Safety and Logic Monitor -->
@@ -363,11 +537,6 @@
       <p class="hint">Blocked unsafe or premature requests: <b id="stBlocked">0</b> · Transitions taken: <b id="stTransitions">0</b></p>
     </div>
 
-    <!-- 10. Event log -->
-    <div class="panel log-panel reveal" style="--d:2" id="log">
-      <div class="panel-head"><h2>Event log</h2><span class="muted" id="logCount">0 events</span><button class="btn small ghost" id="btnClearLog">Clear Log</button></div>
-      <ol class="event-log" id="eventLog" aria-live="polite"></ol>
-    </div>
   </section>
 
   <!-- ===================== 8. DISCRETE MATHEMATICS PANEL ===================== -->

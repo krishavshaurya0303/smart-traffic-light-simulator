@@ -6,8 +6,7 @@ The files are unmodified copies from the published packages.
 
 | File(s) | Font | Copyright |
 |---|---|---|
-| barlow-latin-*.woff2 | Barlow | Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow) |
-| barlow-condensed-latin-*.woff2 | Barlow Condensed | Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow) |
+| archivo-latin-variable.woff2 | Archivo (variable: weight 100–900, width 62–125) | Copyright 2020 The Archivo Project Authors (https://github.com/Omnibus-Type/Archivo) |
 | JetBrainsMono-*.woff2 | JetBrains Mono | Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) |
 | DSEG7Classic-Bold.woff2 | DSEG7 Classic | Copyright (c) 2017, keshikan (http://www.keshikan.net), with Reserved Font Name "DSEG" |
 
