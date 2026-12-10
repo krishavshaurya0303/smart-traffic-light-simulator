@@ -11,6 +11,9 @@
 </head>
 <body>
 
+<!-- Living sky behind the whole page (drawn by script.js): day → sunset → night → dawn -->
+<canvas class="sky" id="sky" aria-hidden="true"></canvas>
+
 <!-- Icon set (inline SVG symbols, no icon fonts or emoji) -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
   <symbol id="i-walk" viewBox="0 0 24 24">
@@ -26,6 +29,9 @@
   <symbol id="i-next" viewBox="0 0 24 24"><path d="M4.5 5.2v13.6c0 .8.9 1.3 1.6.8l9.3-6.8a1 1 0 0 0 0-1.6L6.1 4.4c-.7-.5-1.6 0-1.6.8z"/><rect x="16.6" y="4.5" width="3.4" height="15" rx="1.1"/></symbol>
   <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2.3l8.2 3.1v6.3c0 5.1-3.5 8.8-8.2 10-4.7-1.2-8.2-4.9-8.2-10V5.4z"/></symbol>
   <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.2 2.5 4.8 13.4h6l-1 8.1 8.4-10.9h-6z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.6"/><g stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 1.8v2.6M12 19.6v2.6M1.8 12h2.6M19.6 12h2.6M4.8 4.8l1.8 1.8M17.4 17.4l1.8 1.8M4.8 19.2l1.8-1.8M17.4 6.6l1.8-1.8"/></g></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.2 15.1A8.6 8.6 0 0 1 8.9 3.8a8.6 8.6 0 1 0 11.3 11.3z"/></symbol>
+  <symbol id="i-auto" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18z"/><path d="M12 3a9 9 0 0 1 0 18" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
 </svg>
 
 <!-- ===================== A. HEADER ===================== -->
@@ -39,6 +45,12 @@
       </div>
     </div>
     <div class="header-status rise" style="--d:3">
+      <div class="chip sky-chip" role="group" aria-label="Sky" data-tip="Sky: lock it to day or night, or let it cycle (about 2½ minutes per day)">
+        <button type="button" class="sky-btn" data-sky="day" aria-pressed="false" aria-label="Always day"><svg class="ic"><use href="#i-sun"/></svg></button>
+        <button type="button" class="sky-btn" data-sky="auto" aria-pressed="true" aria-label="Day and night cycle"><svg class="ic"><use href="#i-auto"/></svg></button>
+        <button type="button" class="sky-btn" data-sky="night" aria-pressed="false" aria-label="Always night"><svg class="ic"><use href="#i-moon"/></svg></button>
+        <span class="sky-label" id="skyLabel">Day</span>
+      </div>
       <div class="chip status-chip" id="statusPill" data-tip="Simulation status">
         <span class="led"></span><span id="statusText">READY</span>
       </div>
@@ -140,6 +152,9 @@
           <div class="stopline sl-e"></div>
           <div class="stopline sl-w"></div>
 
+          <!-- Night falls over the ground (opacity follows the sky); lights above it keep glowing -->
+          <div class="night-veil" aria-hidden="true"></div>
+
           <!-- Signal light spilling onto the road in front of each stop line -->
           <div class="pool pool-n" id="pool-N" data-state="GREEN"></div>
           <div class="pool pool-s" id="pool-S" data-state="GREEN"></div>
@@ -240,14 +255,14 @@
         <div class="panel-head"><h2>Simulation Controls</h2><span class="kbd-hint"><kbd>Space</kbd><kbd>N</kbd><kbd>P</kbd></span></div>
 
         <div class="btn-grid">
-          <button class="btn primary" id="btnStart" data-tip="Start from the initial state q₀ = NS_GREEN"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span>Start Simulation</span></button>
+          <button class="btn primary magnetic" id="btnStart" data-tip="Start from the initial state q₀ = NS_GREEN"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span>Start Simulation</span></button>
           <button class="btn" id="btnPause" data-tip="Freeze timers, vehicles and pedestrians"><svg class="ic" aria-hidden="true"><use href="#i-pause"/></svg><span>Pause</span></button>
           <button class="btn" id="btnResume" data-tip="Continue from the paused instant"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span>Resume</span></button>
           <button class="btn danger" id="btnReset" data-tip="Restore the initial state, timers, queues and statistics"><svg class="ic" aria-hidden="true"><use href="#i-reset"/></svg><span>Reset</span></button>
         </div>
         <div class="btn-grid two">
-          <button class="btn accent" id="btnNext" data-tip="Ask δ for the next permitted state. Clearance intervals cannot be skipped."><svg class="ic" aria-hidden="true"><use href="#i-next"/></svg><span>Manual Next Phase</span></button>
-          <button class="btn ped" id="btnPed" data-tip="Store a pedestrian request P = 1; it is served at the next all-red"><svg class="ic" aria-hidden="true"><use href="#i-walk"/></svg><span id="btnPedLabel">Pedestrian Request</span></button>
+          <button class="btn accent magnetic" id="btnNext" data-tip="Ask δ for the next permitted state. Clearance intervals cannot be skipped."><svg class="ic" aria-hidden="true"><use href="#i-next"/></svg><span>Manual Next Phase</span></button>
+          <button class="btn ped magnetic" id="btnPed" data-tip="Store a pedestrian request P = 1; it is served at the next all-red"><svg class="ic" aria-hidden="true"><use href="#i-walk"/></svg><span id="btnPedLabel">Pedestrian Request</span></button>
         </div>
 
         <div class="control-grid">
@@ -354,7 +369,7 @@
       </div>
 
       <div class="timing-actions">
-        <button type="submit" class="btn" id="btnApplyTimings">Apply timings</button>
+        <button type="submit" class="btn magnetic" id="btnApplyTimings">Apply timings</button>
         <button type="button" class="btn ghost" id="btnDefaultTimings">Restore defaults</button>
         <p class="hint" id="timingStatus">Sliders apply as soon as you let go; typed values apply when you press Apply. A change starts with the next phase, so the running light is never cut short.</p>
       </div>
@@ -525,14 +540,17 @@
         <div class="tile"><span>Average stopped time</span><b id="stAvgWait">0.0 s</b></div>
         <div class="tile"><span>Throughput</span><b id="stThroughput">0</b><small>vehicles / min</small></div>
       </div>
-      <div class="sub-title">Queue length per approach</div>
+      <div class="sub-title">Queue length per approach <span class="muted" id="queueRead">· point at a tower</span></div>
+      <div class="queue-row">
+        <svg class="queue-figure" id="queueFigure" viewBox="0 0 320 240" role="img" aria-label="Waiting vehicles per approach"></svg>
       <div class="qbars">
         <div class="qbar"><span>North</span><div class="track"><div class="fill" id="qbar-N"></div></div><b id="qcount-N">0</b></div>
         <div class="qbar"><span>South</span><div class="track"><div class="fill" id="qbar-S"></div></div><b id="qcount-S">0</b></div>
         <div class="qbar"><span>East</span><div class="track"><div class="fill" id="qbar-E"></div></div><b id="qcount-E">0</b></div>
         <div class="qbar"><span>West</span><div class="track"><div class="fill" id="qbar-W"></div></div><b id="qcount-W">0</b></div>
       </div>
-      <div class="sub-title">Total waiting vehicles, last 60 s of simulation <span class="muted" id="historyMax"></span></div>
+      </div>
+      <div class="sub-title">Total waiting vehicles, last 60 s of simulation <span class="muted" id="historyMax"></span> <span class="history-read" id="historyRead"></span></div>
       <div class="history" id="historyChart" aria-label="Bar chart of waiting vehicles over time"></div>
       <p class="hint">Blocked unsafe or premature requests: <b id="stBlocked">0</b> · Transitions taken: <b id="stTransitions">0</b></p>
     </div>
@@ -565,6 +583,7 @@
         </div>
         <div class="fsm-figure">
           <svg id="fsmDiagram" viewBox="0 0 920 500" role="img" aria-label="State transition diagram of the traffic signal FSM"></svg>
+          <p class="fsm-path" id="fsmPath">Point at any state to light the shortest path to it from the current state.</p>
           <p class="legend small">
             <span><i class="lg lg-current"></i>current state</span>
             <span><i class="lg lg-next"></i>next permitted transition</span>
@@ -595,7 +614,8 @@
         <hr>
         <p><b>Conflict graph</b> on M = {NS, EW, PED}: an <i>undirected</i> edge joins two movements that must never run together. Lit nodes are in the active set A right now.</p>
         <div class="conflict-wrap">
-          <svg id="conflictGraph" viewBox="0 0 300 236" role="img" aria-label="Conflict graph of movements NS, EW and PED"></svg>
+          <div><svg id="conflictGraph" viewBox="0 0 300 236" role="img" aria-label="Conflict graph of movements NS, EW and PED"></svg>
+          <p class="cg-caption" id="cgCaption">Point at a movement to see what it conflicts with.</p></div>
           <div class="small-text">
             <p>The graph is the complete graph <b>K₃</b>. A safe active set must be an <b>independent set</b> (no edge inside it), so at most one movement can be active.</p>
             <p><b>Graph colouring:</b> χ(K₃) = 3, so at least 3 separate service phases are needed — exactly NS_GREEN, EW_GREEN and PED_WALK.</p>

@@ -1017,6 +1017,8 @@ function renderIntersectionState() {
   if (isx.dataset.ped !== signals.PED) isx.dataset.ped = signals.PED;
   const wrap = el('intersectionWrap');
   if (wrap.dataset.tone !== tone) wrap.dataset.tone = tone;
+  const ipanel = wrap.parentElement;
+  if (ipanel.dataset.tone !== tone) ipanel.dataset.tone = tone;
   for (const head of [el('logoHead'), el('navHead')]) {
     if (head.dataset.state !== signals.NS) head.dataset.state = signals.NS;
     head.classList.toggle('idle', !sim.started);
@@ -1187,6 +1189,7 @@ function renderStats() {
   if (tag.dataset.level !== level) tag.dataset.level = level;
   setText('densityLabel', `Density: ${level}`);
 
+  updateQueueFigure();
   for (const key of APPROACH_KEYS) {
     const q = countWaiting(key);
     const ratio = q / VEHICLE.maxQueue;
@@ -1262,6 +1265,8 @@ function renderMath() {
     row.classList.toggle('is-next', row.dataset.edge === nextId);
     row.classList.toggle('is-taken', row.dataset.edge === takenId && row.dataset.edge !== nextId);
   }
+
+  if (fsmHover && fsmHoverFrom !== sim.state) showRelay(fsmHover);
 
   // B. Graph theory
   for (const row of degreeRowEls) row.classList.toggle('is-current', row.dataset.state === sim.state);
@@ -1634,7 +1639,7 @@ function setupStory() {
 
 /* ---------- scroll experience: road car, parallax, progress ---------- */
 
-const scrollUi = { lastY: 0, dir: 1, carY: 12, raf: 0, brakeTimer: 0, marks: [], laneRules: [], rebuildTimer: 0 };
+const scrollUi = { lastY: 0, dir: 1, carY: 12, raf: 0, brakeTimer: 0, marks: [], laneRules: [], titles: [], rebuildTimer: 0, dragging: false };
 const scrollMax = () => Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
 const carTrackY = (p, height) => 12 + p * (height - 12 - 44);
 
@@ -1698,6 +1703,16 @@ function tickScrollUi() {
   // Lane markings under section titles slide with the scroll
   for (const rule of scrollUi.laneRules) rule.style.backgroundPosition = `${(-y * 0.6).toFixed(0)}px 0`;
 
+  // Big titles drift up into place as their section comes into view
+  if (!reduceMotion) {
+    for (const h2 of scrollUi.titles) {
+      const r = h2.parentElement.getBoundingClientRect();
+      if (r.bottom < -100 || r.top > window.innerHeight + 100) continue;
+      const off = -36 * Math.min(1, Math.max(0, (r.top - window.innerHeight * 0.55) / (window.innerHeight * 0.45)));
+      h2.style.transform = `translateY(${off.toFixed(1)}px)`;
+    }
+  }
+
   // Story progress rail
   const steps = el('storySteps');
   if (steps) {
@@ -1711,8 +1726,10 @@ function tickScrollUi() {
   let moving = false;
   if (road && road.offsetWidth) {
     const target = carTrackY(p, road.clientHeight);
-    scrollUi.carY += (target - scrollUi.carY) * (reduceMotion ? 1 : 0.18);
-    if (Math.abs(target - scrollUi.carY) < 0.3) scrollUi.carY = target; else moving = true;
+    if (!scrollUi.dragging) {
+      scrollUi.carY += (target - scrollUi.carY) * (reduceMotion ? 1 : 0.18);
+      if (Math.abs(target - scrollUi.carY) < 0.3) scrollUi.carY = target; else moving = true;
+    }
     el('srCarWrap').style.transform = `translateY(${scrollUi.carY.toFixed(1)}px)`;
     el('srCar').style.transform = `rotate(${scrollUi.dir > 0 ? 180 : 0}deg)`;
     el('srLane').style.backgroundPosition = `0 ${(-y * 0.9).toFixed(0)}px`;
@@ -1724,6 +1741,7 @@ function tickScrollUi() {
 
 function setupScrollExperience() {
   scrollUi.laneRules = Array.from(document.querySelectorAll('.lane-rule'));
+  scrollUi.titles = Array.from(document.querySelectorAll('.section-title h2'));
   el('srCar').classList.add('braking');
   window.addEventListener('scroll', onScrollUi, { passive: true });
   const rebuild = () => { clearTimeout(scrollUi.rebuildTimer); scrollUi.rebuildTimer = setTimeout(buildRoadMarks, 200); };
@@ -1743,6 +1761,535 @@ function splitTitles() {
     h.setAttribute('aria-label', text);
     h.innerHTML = text.split(/\s+/).map((w, i) => `<span class="w" aria-hidden="true"><span style="--i:${i}">${esc(w)}</span></span>`).join(' ');
   });
+}
+
+/* ---------- living sky: day → sunset → night → dawn (canvas behind the glass) ---------- */
+
+const SKY_PERIOD = 150;                          // seconds for one full day in Auto mode
+const SKY_TARGET = Object.freeze({ day: 0.2, night: 0.7 });
+// [time of day 0..1, zenith colour, horizon colour]
+const SKY_STOPS = [
+  [0.00, [22, 62, 124], [96, 152, 208]],
+  [0.33, [22, 62, 124], [96, 152, 208]],
+  [0.40, [36, 56, 110], [230, 142, 88]],
+  [0.46, [26, 30, 76], [196, 88, 118]],
+  [0.53, [10, 13, 34], [42, 44, 90]],
+  [0.60, [4, 6, 15], [12, 17, 38]],
+  [0.86, [4, 6, 15], [12, 17, 38]],
+  [0.92, [26, 33, 80], [212, 124, 104]],
+  [1.00, [22, 62, 124], [96, 152, 208]],
+];
+const sky = { mode: 'auto', t: 0.3, last: 0, lastDraw: 0, night: -1, label: '', stars: [], clouds: [], skyline: [], w: 0, h: 0, dirty: true };
+
+const lerp = (a, b, k) => a + (b - a) * k;
+const mixRgb = (a, b, k) => a.map((v, i) => Math.round(lerp(v, b[i], k)));
+const rgbStr = (c, a = 1) => `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
+const smooth01 = x => { const k = Math.min(1, Math.max(0, x)); return k * k * (3 - 2 * k); };
+
+function skyColours(t) {
+  for (let i = 0; i < SKY_STOPS.length - 1; i++) {
+    const [t0, z0, h0] = SKY_STOPS[i];
+    const [t1, z1, h1] = SKY_STOPS[i + 1];
+    if (t >= t0 && t <= t1) {
+      const k = t1 > t0 ? (t - t0) / (t1 - t0) : 0;
+      return [mixRgb(z0, z1, k), mixRgb(h0, h1, k)];
+    }
+  }
+  return [SKY_STOPS[0][1], SKY_STOPS[0][2]];
+}
+
+/** 0 = full day, 1 = full night. */
+function nightAt(t) {
+  if (t < 0.36) return 0;
+  if (t < 0.56) return smooth01((t - 0.36) / 0.2);
+  if (t < 0.86) return 1;
+  if (t < 0.97) return 1 - smooth01((t - 0.86) / 0.11);
+  return 0;
+}
+
+function skyLabelAt(t) {
+  if (t >= 0.36 && t < 0.52) return 'Sunset';
+  if (t >= 0.52 && t < 0.86) return 'Night';
+  if (t >= 0.86 && t < 0.97) return 'Dawn';
+  return 'Day';
+}
+
+/** Random but fixed stars, clouds and a city skyline for the current window size. */
+function buildSkyScene() {
+  const canvas = el('sky');
+  sky.w = canvas.width = Math.max(1, window.innerWidth);
+  sky.h = canvas.height = Math.max(1, window.innerHeight);
+  let seed = 7;
+  const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  sky.stars = Array.from({ length: 190 }, () => ({ x: rand(), y: Math.pow(rand(), 1.4) * 0.78, r: rand() < 0.12 ? 2 : 1, a: 0.35 + rand() * 0.65, sp: 0.6 + rand() * 2, ph: rand() * 6.3 }));
+  sky.clouds = Array.from({ length: 7 }, () => ({ x: rand() * 1.4, y: 0.08 + rand() * 0.4, sx: 160 + rand() * 220, sy: 34 + rand() * 46, v: 0.0035 + rand() * 0.006, a: 0.45 + rand() * 0.4 }));
+  sky.skyline = [];
+  for (let x = -10; x < sky.w + 10;) {
+    const bw = 36 + rand() * 90;
+    const bh = 50 + rand() * 150;
+    const windows = [];
+    for (let wy = 12; wy < bh - 10; wy += 13) for (let wx = 7; wx < bw - 8; wx += 11) if (rand() < 0.32) windows.push([wx, wy]);
+    sky.skyline.push({ x, w: bw, h: bh, windows });
+    x += bw + 2 + rand() * 6;
+  }
+  sky.dirty = true;
+}
+
+function drawSky(now) {
+  const canvas = el('sky');
+  const ctx = canvas.getContext('2d');
+  const { w, h } = sky;
+  const t = sky.t;
+  const night = nightAt(t);
+  const time = reduceMotion ? 0 : now / 1000;
+  const p = Math.min(1, Math.max(0, window.scrollY / scrollMax()));
+  const [zenith, horizon] = skyColours(t);
+
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, rgbStr(zenith));
+  grad.addColorStop(0.62, rgbStr(mixRgb(zenith, horizon, 0.55)));
+  grad.addColorStop(1, rgbStr(horizon));
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Stars twinkle in at night
+  if (night > 0.02) {
+    ctx.fillStyle = '#ffffff';
+    for (const st of sky.stars) {
+      ctx.globalAlpha = night * st.a * (0.55 + 0.45 * Math.sin(time * st.sp + st.ph));
+      ctx.fillRect(st.x * w, st.y * h - p * 30, st.r, st.r);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Sun: rises at t = 0.92, sets at t = 0.52
+  const sunP = ((t + 0.08) % 1) / 0.6;
+  if (sunP >= 0 && sunP <= 1) {
+    const sx = w * (0.1 + 0.8 * sunP);
+    const sy = h * 0.88 - Math.sin(Math.PI * sunP) * h * 0.66 + p * 40;
+    const low = 1 - Math.sin(Math.PI * sunP);
+    const sunCol = mixRgb([255, 244, 214], [255, 150, 80], low);
+    const glow = ctx.createRadialGradient(sx, sy, 0, sx, sy, 220);
+    glow.addColorStop(0, rgbStr(sunCol, 0.55));
+    glow.addColorStop(0.25, rgbStr(sunCol, 0.18));
+    glow.addColorStop(1, rgbStr(sunCol, 0));
+    ctx.fillStyle = glow;
+    ctx.fillRect(sx - 220, sy - 220, 440, 440);
+    ctx.fillStyle = rgbStr(mixRgb([255, 252, 236], [255, 190, 120], low));
+    ctx.beginPath(); ctx.arc(sx, sy, 26, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Moon: crosses the night sky
+  const moonP = (t - 0.47) / 0.5;
+  if (moonP >= 0 && moonP <= 1) {
+    const mx = w * (0.86 - 0.72 * moonP);
+    const my = h * 0.86 - Math.sin(Math.PI * moonP) * h * 0.6 + p * 40;
+    const glow = ctx.createRadialGradient(mx, my, 0, mx, my, 150);
+    glow.addColorStop(0, `rgba(200, 215, 255, ${0.28 * night})`);
+    glow.addColorStop(1, 'rgba(200, 215, 255, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(mx - 150, my - 150, 300, 300);
+    ctx.globalAlpha = Math.max(0.15, night);
+    ctx.fillStyle = '#e9eefc';
+    ctx.beginPath(); ctx.arc(mx, my, 20, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(150, 160, 190, .35)';
+    ctx.beginPath(); ctx.arc(mx - 6, my - 4, 5, 0, Math.PI * 2); ctx.arc(mx + 7, my + 6, 3.5, 0, Math.PI * 2); ctx.arc(mx + 3, my - 9, 2.5, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  // Soft clouds drifting across, tinted by the time of day
+  const dusk = t > 0.33 && t < 0.56 ? Math.sin(((t - 0.33) / 0.23) * Math.PI) : (t > 0.86 && t < 0.99 ? Math.sin(((t - 0.86) / 0.13) * Math.PI) : 0);
+  const cloudCol = mixRgb(mixRgb([255, 255, 255], [255, 178, 140], dusk), [60, 66, 92], night);
+  for (const cl of sky.clouds) {
+    const cx = (((cl.x + time * cl.v) % 1.4) - 0.2) * w;
+    const cy = cl.y * h - p * 70;
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, cl.sx);
+    const alpha = cl.a * (0.55 - 0.3 * night);
+    g.addColorStop(0, rgbStr(cloudCol, alpha));
+    g.addColorStop(0.6, rgbStr(cloudCol, alpha * 0.35));
+    g.addColorStop(1, rgbStr(cloudCol, 0));
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1, cl.sy / cl.sx);
+    ctx.translate(-cx, -cy);
+    ctx.fillStyle = g;
+    ctx.fillRect(cx - cl.sx, cy - cl.sx, cl.sx * 2, cl.sx * 2);
+    ctx.restore();
+  }
+
+  // City skyline rising slightly as you scroll; windows light up at night
+  const base = h + 20 - p * 60;
+  ctx.fillStyle = rgbStr(mixRgb([28, 40, 60], [5, 7, 12], Math.max(night, 0.35)));
+  for (const b of sky.skyline) ctx.fillRect(b.x, base - b.h, b.w, b.h + 80);
+  if (night > 0.08) {
+    ctx.fillStyle = `rgba(255, 206, 120, ${0.75 * night})`;
+    for (const b of sky.skyline) for (const [wx, wy] of b.windows) ctx.fillRect(b.x + wx, base - b.h + wy, 4, 5);
+  }
+}
+
+/** Advances the time of day and updates everything that depends on it. */
+function skyFrame(now) {
+  const dt = sky.last ? Math.min(0.25, (now - sky.last) / 1000) : 0;
+  sky.last = now;
+  if (sky.mode === 'auto') {
+    if (!reduceMotion) sky.t = (sky.t + dt / SKY_PERIOD) % 1;
+  } else {
+    const target = SKY_TARGET[sky.mode];
+    let diff = target - sky.t;
+    if (diff > 0.5) diff -= 1;
+    if (diff < -0.5) diff += 1;
+    sky.t = (sky.t + Math.sign(diff) * Math.min(Math.abs(diff), (reduceMotion ? 1 : 0.35) * dt) + 1) % 1;
+  }
+  const night = nightAt(sky.t);
+  if (Math.abs(night - sky.night) > 0.004) {
+    sky.night = night;
+    el('intersection').style.setProperty('--night', night.toFixed(3));
+  }
+  const label = skyLabelAt(sky.t);
+  if (label !== sky.label) { sky.label = label; setText('skyLabel', label); }
+  if (sky.dirty || now - sky.lastDraw > 80) {   // about 12 frames a second is plenty for a slow sky
+    drawSky(now);
+    sky.lastDraw = now;
+    sky.dirty = false;
+  }
+  requestAnimationFrame(skyFrame);
+}
+
+function setSkyMode(mode) {
+  sky.mode = mode;
+  document.querySelectorAll('.sky-btn').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.sky === mode)));
+}
+
+function setupSky() {
+  buildSkyScene();
+  window.addEventListener('resize', buildSkyScene);
+  window.addEventListener('scroll', () => { sky.dirty = true; }, { passive: true });
+  document.querySelectorAll('.sky-btn').forEach(b => b.addEventListener('click', () => setSkyMode(b.dataset.sky)));
+  requestAnimationFrame(skyFrame);
+}
+
+/* ---------- smooth wheel scrolling (momentum, like premium sites) ---------- */
+
+const glide = { target: 0, current: 0, raf: 0, active: false };
+
+/** True if the wheel should scroll an inner box (log, table) instead of the page. */
+function canScrollInside(node, dy) {
+  for (let n = node; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+    if (!(n instanceof Element)) continue;
+    const oy = getComputedStyle(n).overflowY;
+    if ((oy === 'auto' || oy === 'scroll') && n.scrollHeight > n.clientHeight + 1) {
+      if (dy > 0 ? n.scrollTop + n.clientHeight < n.scrollHeight - 1 : n.scrollTop > 0) return true;
+    }
+  }
+  return false;
+}
+
+function glideStep() {
+  glide.raf = 0;
+  if (!glide.active) return;
+  if (Math.abs(window.scrollY - glide.current) > 3) { glide.active = false; return; } // keyboard, scrollbar or a link took over
+  glide.current += (glide.target - glide.current) * 0.12;
+  if (Math.abs(glide.target - glide.current) < 0.5) { glide.current = glide.target; glide.active = false; }
+  window.scrollTo({ top: glide.current, behavior: 'instant' });
+  if (glide.active) glide.raf = requestAnimationFrame(glideStep);
+}
+
+function setupSmoothWheel() {
+  if (reduceMotion) return;
+  window.addEventListener('wheel', e => {
+    if (e.ctrlKey || e.metaKey || e.defaultPrevented) return;
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    if (canScrollInside(e.target, e.deltaY)) return;
+    e.preventDefault();
+    const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? window.innerHeight : 1;
+    if (!glide.active) { glide.current = window.scrollY; glide.target = window.scrollY; }
+    glide.target = Math.max(0, Math.min(scrollMax(), glide.target + e.deltaY * unit));
+    glide.active = true;
+    if (!glide.raf) glide.raf = requestAnimationFrame(glideStep);
+  }, { passive: false });
+}
+
+/* ---------- ideas from hairline: line figures that answer the pointer ---------- */
+
+/* Queue towers: an isometric figure; each tower is one approach's live queue */
+const QFIG = Object.freeze({ S: 80, cx: 160, cy: 142, a: 0.13, maxZ: 1.25, lift: 0.32 });
+const QUEUE_POS = Object.freeze({ N: [0, -0.6], W: [-0.6, 0], E: [0.6, 0], S: [0, 0.6] });  // back-to-front drawing order
+const QUEUE_NAMES = Object.freeze({ N: 'North', S: 'South', E: 'East', W: 'West' });
+const qfig = { towers: {}, hover: null, raf: 0, last: 0, ready: false };
+const iso = (x, y, z) => [QFIG.cx + (x - y) * 0.866 * QFIG.S, QFIG.cy + (x + y) * 0.5 * QFIG.S - z * QFIG.S];
+const ptsStr = pts => pts.map(pt => `${pt[0].toFixed(1)},${pt[1].toFixed(1)}`).join(' ');
+
+function buildQueueFigure() {
+  const svg = el('queueFigure');
+  if (!svg) return;
+  svg.innerHTML = '';
+  const t = 0.1;
+  const r = 0.2;
+  svgEl('polygon', { class: 'plate-side', points: ptsStr([iso(1, -1, 0), iso(1, 1, 0), iso(1, 1, -t), iso(1, -1, -t)]) }, svg);
+  svgEl('polygon', { class: 'plate-side', points: ptsStr([iso(-1, 1, 0), iso(1, 1, 0), iso(1, 1, -t), iso(-1, 1, -t)]) }, svg);
+  svgEl('polygon', { class: 'plate', points: ptsStr([iso(-1, -1, 0), iso(1, -1, 0), iso(1, 1, 0), iso(-1, 1, 0)]) }, svg);
+  svgEl('polygon', { class: 'road', points: ptsStr([iso(-r, -1, 0), iso(r, -1, 0), iso(r, 1, 0), iso(-r, 1, 0)]) }, svg);
+  svgEl('polygon', { class: 'road', points: ptsStr([iso(-1, -r, 0), iso(1, -r, 0), iso(1, r, 0), iso(-1, r, 0)]) }, svg);
+  for (const seg of [[[0, -1], [0, -r]], [[0, r], [0, 1]], [[-1, 0], [-r, 0]], [[r, 0], [1, 0]]]) {
+    svgEl('polyline', { class: 'lane', points: ptsStr(seg.map(([x, y]) => iso(x, y, 0))) }, svg);
+  }
+  const [nx, ny] = iso(0, -1.14, 0);
+  const n = svgEl('text', { class: 'compass-n', x: nx.toFixed(1), y: (ny + 4).toFixed(1) }, svg);
+  n.textContent = 'N';
+  for (const key of Object.keys(QUEUE_POS)) {
+    const g = svgEl('g', { class: 'tower', 'data-key': key }, svg);
+    const tw = { key, g, z: 0.06, v: 0, target: 0.06, q: 0,
+      right: svgEl('polygon', { class: 'face' }, g), left: svgEl('polygon', { class: 'face' }, g), top: svgEl('polygon', { class: 'face' }, g),
+      label: svgEl('text', { class: 'qlabel' }, g) };
+    qfig.towers[key] = tw;
+  }
+  svg.addEventListener('pointermove', e => {
+    const m = svg.getScreenCTM();
+    if (!m) return;
+    const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+    let best = null;
+    let bestD = 60;
+    for (const tw of Object.values(qfig.towers)) {
+      const [px, py] = QUEUE_POS[tw.key];
+      const [sx, sy] = iso(px, py, tw.z / 2);
+      const d = Math.hypot(pt.x - sx, pt.y - sy);
+      if (d < bestD) { bestD = d; best = tw.key; }
+    }
+    if (best !== qfig.hover) { qfig.hover = best; updateQueueFigure(); }
+  });
+  svg.addEventListener('pointerleave', () => { qfig.hover = null; updateQueueFigure(); });
+  qfig.ready = true;
+  updateQueueFigure();
+}
+
+const QUEUE_TONES = [[34, 227, 140], [255, 178, 26], [255, 106, 43], [255, 59, 48]];
+function drawTower(tw) {
+  const [px, py] = QUEUE_POS[tw.key];
+  const a = QFIG.a;
+  const z = Math.max(0.02, tw.z);
+  const ratio = tw.q / VEHICLE.maxQueue;
+  const tone = QUEUE_TONES[ratio < 0.3 ? 0 : ratio < 0.6 ? 1 : ratio < 0.85 ? 2 : 3];
+  const plate = [14, 15, 19];
+  tw.top.setAttribute('points', ptsStr([iso(px - a, py - a, z), iso(px + a, py - a, z), iso(px + a, py + a, z), iso(px - a, py + a, z)]));
+  tw.right.setAttribute('points', ptsStr([iso(px + a, py - a, 0), iso(px + a, py + a, 0), iso(px + a, py + a, z), iso(px + a, py - a, z)]));
+  tw.left.setAttribute('points', ptsStr([iso(px - a, py + a, 0), iso(px + a, py + a, 0), iso(px + a, py + a, z), iso(px - a, py + a, z)]));
+  tw.top.setAttribute('fill', rgbStr(mixRgb(plate, tone, 0.62)));
+  tw.right.setAttribute('fill', rgbStr(mixRgb(plate, tone, 0.3)));
+  tw.left.setAttribute('fill', rgbStr(mixRgb(plate, tone, 0.18)));
+  const [lx, ly] = iso(px, py, z);
+  tw.label.setAttribute('x', lx.toFixed(1));
+  tw.label.setAttribute('y', (ly - 12).toFixed(1));
+  tw.label.textContent = `${tw.key} ${tw.q}`;
+  tw.g.classList.toggle('hot', qfig.hover === tw.key);
+}
+
+function queueFigureFrame(now) {
+  qfig.raf = 0;
+  const dt = qfig.last ? Math.min(0.05, (now - qfig.last) / 1000) : 0.016;
+  qfig.last = now;
+  let moving = false;
+  for (const tw of Object.values(qfig.towers)) {
+    if (reduceMotion) { tw.z = tw.target; tw.v = 0; }
+    else {
+      tw.v += (246 * (tw.target - tw.z) - 31.4 * tw.v) * dt;   // critically damped spring: response 0.4 s, no overshoot
+      tw.z += tw.v * dt;
+      if (Math.abs(tw.target - tw.z) > 0.002 || Math.abs(tw.v) > 0.003) moving = true;
+      else { tw.z = tw.target; tw.v = 0; }
+    }
+    drawTower(tw);
+  }
+  if (moving) qfig.raf = requestAnimationFrame(queueFigureFrame); else qfig.last = 0;
+}
+
+/** Called from the statistics render and on pointer changes. */
+function updateQueueFigure() {
+  if (!qfig.ready) return;
+  const parts = [];
+  for (const tw of Object.values(qfig.towers)) {
+    tw.q = countWaiting(tw.key);
+    tw.target = 0.06 + Math.min(1, tw.q / VEHICLE.maxQueue) * QFIG.maxZ + (qfig.hover === tw.key ? QFIG.lift : 0);
+    parts.push(`${QUEUE_NAMES[tw.key]} ${tw.q}`);
+  }
+  el('queueFigure').setAttribute('aria-label', `Waiting vehicles per approach: ${parts.join(', ')}`);
+  setText('queueRead', qfig.hover ? `· ${QUEUE_NAMES[qfig.hover]} approach: ${qfig.towers[qfig.hover].q} waiting` : '· point at a tower');
+  if (!qfig.raf) qfig.raf = requestAnimationFrame(queueFigureFrame);
+}
+
+/* Shortest path in the state graph, lit hop by hop (breadth-first search) */
+let fsmHover = null;
+let fsmHoverFrom = null;
+
+function shortestPath(from, to) {
+  const prev = new Map([[from, null]]);
+  const queue = [from];
+  while (queue.length && !prev.has(to)) {
+    const q = queue.shift();
+    for (const t of TRANSITIONS) {
+      if (t.from === q && !prev.has(t.to)) { prev.set(t.to, t); queue.push(t.to); }
+    }
+  }
+  if (!prev.has(to)) return null;
+  const edges = [];
+  for (let cur = to; prev.get(cur); cur = prev.get(cur).from) edges.unshift(prev.get(cur));
+  return { states: [from, ...edges.map(e => e.to)], edges };
+}
+
+function clearRelay() {
+  fsmHover = null;
+  fsmHoverFrom = null;
+  for (const g of [...fsmNodeEls, ...fsmEdgeEls]) { g.classList.remove('relay'); g.style.removeProperty('--hop'); }
+  setText('fsmPath', 'Point at any state to light the shortest path to it from the current state.');
+}
+
+function showRelay(target) {
+  for (const g of [...fsmNodeEls, ...fsmEdgeEls]) { g.classList.remove('relay'); g.style.removeProperty('--hop'); }
+  fsmHover = target;
+  fsmHoverFrom = sim.state;
+  const path = shortestPath(sim.state, target);
+  if (!path) return;
+  const hop = 0.2;
+  path.edges.forEach((e, i) => {
+    const g = fsmEdgeEls.find(x => x.dataset.edge === e.id);
+    g.style.setProperty('--hop', (i * hop + hop).toFixed(2) + 's');
+    g.classList.add('relay');
+  });
+  path.states.forEach((q, i) => {
+    const g = fsmNodeEls.find(x => x.dataset.state === q);
+    g.style.setProperty('--hop', (i * hop).toFixed(2) + 's');
+    g.classList.add('relay');
+  });
+  const n = path.edges.length;
+  const html = n === 0
+    ? `<b>${esc(target)}</b> is the current state — distance 0.`
+    : `Shortest path from <b>${esc(sim.state)}</b> to <b>${esc(target)}</b>: <b>${n} hop${n === 1 ? '' : 's'}</b> — <span class="mono">${path.states.map(esc).join(' → ')}</span>. Guards on the way: <span class="mono">${path.edges.map(e => esc(e.label)).join(', ')}</span>.`;
+  setHTML('fsmPath', html);
+}
+
+function setupFsmRelay() {
+  for (const g of fsmNodeEls) {
+    const show = () => showRelay(g.dataset.state);
+    g.addEventListener('pointerenter', show);
+    g.addEventListener('focus', show);
+    g.addEventListener('pointerleave', clearRelay);
+    g.addEventListener('blur', clearRelay);
+  }
+}
+
+/* Conflict graph: the movement under the pointer lights the pairs of C it belongs to */
+function setupConflictHub() {
+  const svg = el('conflictGraph');
+  const caption = 'Point at a movement to see what it conflicts with.';
+  svg.querySelectorAll('.cg-node').forEach(g => {
+    const m = g.dataset.m;
+    g.setAttribute('tabindex', '0');
+    const enter = () => {
+      svg.classList.add('hub');
+      g.classList.add('hot');
+      svg.querySelectorAll('line, .elabel').forEach(n => n.classList.toggle('hot', n.dataset.pair.split('-').includes(m)));
+      const others = MOVEMENTS.filter(x => inConflict(m, x));
+      setHTML('cgCaption', `<b>${m}</b> conflicts with <b>${others.join('</b> and <b>')}</b> — ${others.map(o => `(${m}, ${o})`).join(', ')} ∈ C, so ${m} can only run on its own.`);
+    };
+    const leave = () => {
+      svg.classList.remove('hub');
+      g.classList.remove('hot');
+      svg.querySelectorAll('.hot').forEach(n => n.classList.remove('hot'));
+      setHTML('cgCaption', caption);
+    };
+    g.addEventListener('pointerenter', enter);
+    g.addEventListener('focus', enter);
+    g.addEventListener('pointerleave', leave);
+    g.addEventListener('blur', leave);
+  });
+}
+
+/* History chart: brush across it to read any second */
+function setupHistoryBrush() {
+  const chart = el('historyChart');
+  chart.addEventListener('pointermove', e => {
+    const r = chart.getBoundingClientRect();
+    const idx = Math.max(0, Math.min(historyBars.length - 1, Math.floor(((e.clientX - r.left) / r.width) * historyBars.length)));
+    historyBars.forEach((bar, i) => {
+      const k = Math.max(0, 1 - Math.abs(i - idx) / 4);
+      bar.classList.toggle('brush', k > 0);
+      bar.style.setProperty('--k', k.toFixed(2));
+    });
+    const vi = idx - (historyBars.length - sim.history.length);
+    const ago = historyBars.length - 1 - idx;
+    setText('historyRead', vi >= 0 && vi < sim.history.length ? `${ago === 0 ? 'latest' : ago + ' s ago'}: ${sim.history[vi]} waiting` : 'no data yet');
+  });
+  chart.addEventListener('pointerleave', () => {
+    historyBars.forEach(bar => bar.classList.remove('brush'));
+    setText('historyRead', '');
+  });
+}
+
+/* ---------- ideas from 21st.dev: magnetic buttons (the border beam is pure CSS) ---------- */
+function setupMagnetic() {
+  if (reduceMotion || !window.matchMedia('(hover: hover)').matches) return;
+  document.querySelectorAll('.btn.magnetic').forEach(b => {
+    b.addEventListener('pointermove', e => {
+      const r = b.getBoundingClientRect();
+      b.style.setProperty('--tx', (((e.clientX - r.left) / r.width - 0.5) * 10).toFixed(1) + 'px');
+      b.style.setProperty('--ty', (((e.clientY - r.top) / r.height - 0.5) * 6).toFixed(1) + 'px');
+    });
+    b.addEventListener('pointerleave', () => { b.style.setProperty('--tx', '0px'); b.style.setProperty('--ty', '0px'); });
+  });
+}
+
+/* ---------- drag the road car (Apple-style direct manipulation) ---------- */
+
+/** Apple's momentum projection: where a flick at v px/s comes to rest. */
+const projectMomentum = (v, decel = 0.99) => (v / 1000) * decel / (1 - decel);
+/** Progressive resistance past an edge, instead of a hard stop. */
+const rubberband = (over, dim, c = 0.55) => (over * dim * c) / (dim + c * Math.abs(over));
+
+function setupRoadCarDrag() {
+  const wrap = el('srCarWrap');
+  const road = el('scrollRoad');
+  wrap.title = 'Drag the car to move through the page';
+  let drag = null;
+  wrap.addEventListener('pointerdown', e => {
+    if (!road.offsetWidth) return;
+    e.preventDefault();
+    wrap.setPointerCapture(e.pointerId);
+    glide.active = false;                                  // grabbing interrupts any glide
+    drag = { grab: e.clientY - wrap.getBoundingClientRect().top, hist: [{ y: e.clientY, t: performance.now() }] };
+    scrollUi.dragging = true;
+    wrap.classList.add('dragging');
+  });
+  wrap.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const minY = 12;
+    const maxY = road.clientHeight - 44;
+    let carY = e.clientY - drag.grab - road.getBoundingClientRect().top;  // respect where it was grabbed
+    if (carY < minY) carY = minY - rubberband(minY - carY, road.clientHeight);
+    else if (carY > maxY) carY = maxY + rubberband(carY - maxY, road.clientHeight);
+    scrollUi.carY = carY;
+    const p = Math.min(1, Math.max(0, (carY - minY) / (maxY - minY)));
+    window.scrollTo({ top: p * scrollMax(), behavior: 'instant' });
+    drag.hist.push({ y: e.clientY, t: performance.now() });
+    if (drag.hist.length > 6) drag.hist.shift();
+    requestScrollTick();
+  });
+  const end = () => {
+    if (!drag) return;
+    const first = drag.hist[0];
+    const last = drag.hist[drag.hist.length - 1];
+    const v = ((last.y - first.y) / Math.max(1, last.t - first.t)) * 1000;   // release velocity, px/s
+    drag = null;
+    scrollUi.dragging = false;
+    wrap.classList.remove('dragging');
+    const minY = 12;
+    const track = road.clientHeight - 56;
+    const rest = Math.min(1, Math.max(0, (scrollUi.carY + projectMomentum(v) - minY) / track));
+    glide.current = window.scrollY;                       // hand the flick over to the page glide
+    glide.target = rest * scrollMax();
+    glide.active = true;
+    if (!glide.raf) glide.raf = requestAnimationFrame(glideStep);
+    requestScrollTick();
+  };
+  wrap.addEventListener('pointerup', end);
+  wrap.addEventListener('pointercancel', end);
 }
 
 /* ---------- motion helpers (UI only; they never touch the simulation) ---------- */
@@ -1956,7 +2503,7 @@ function buildFsmDiagram() {
   for (const q of STATE_IDS) {
     const [cx, cy] = pos[q];
     const s = STATES[q];
-    const g = svgEl('g', { class: 'node' + (q === INITIAL_STATE ? ' initial' : ''), 'data-state': q, style: `--tone:${TONE_COLORS[s.tone]}` }, svg);
+    const g = svgEl('g', { class: 'node' + (q === INITIAL_STATE ? ' initial' : ''), 'data-state': q, style: `--tone:${TONE_COLORS[s.tone]}`, tabindex: 0, 'aria-label': `${q}: show the shortest path to it from the current state` }, svg);
     svgEl('rect', { class: 'ring', x: cx - 90, y: cy - 25, width: 180, height: 50, rx: 10 }, g);
     svgEl('rect', { class: 'box', x: cx - 90, y: cy - 25, width: 180, height: 50, rx: 10 }, g);
     const name = svgEl('text', { x: cx, y: cy - 2, 'text-anchor': 'middle', class: 'nm' }, g);
@@ -2004,7 +2551,7 @@ function buildConflictGraph() {
     svgEl('line', { x1: pos[a][0], y1: pos[a][1], x2: pos[b][0], y2: pos[b][1], 'data-pair': [a, b].sort().join('-') }, svg);
     const mx = (pos[a][0] + pos[b][0]) / 2;
     const my = (pos[a][1] + pos[b][1]) / 2;
-    const label = svgEl('text', { x: mx, y: my + 4, 'text-anchor': 'middle', class: 'elabel' }, svg);
+    const label = svgEl('text', { x: mx, y: my + 4, 'text-anchor': 'middle', class: 'elabel', 'data-pair': [a, b].sort().join('-') }, svg);
     label.textContent = 'conflict';
   }
   for (const m of MOVEMENTS) {
@@ -2289,6 +2836,14 @@ function init() {
   setupStory();
   updateTimingPreview();
   setupScrollExperience();
+  setupSky();
+  setupSmoothWheel();
+  buildQueueFigure();
+  setupFsmRelay();
+  setupConflictHub();
+  setupHistoryBrush();
+  setupMagnetic();
+  setupRoadCarDrag();
   fitIntersection();
   logEvent('Simulator loaded — press Start Simulation', 'system');
   renderEvaluator();

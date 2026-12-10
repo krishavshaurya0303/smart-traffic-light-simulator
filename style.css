@@ -2,9 +2,9 @@
    Smart Traffic Light Simulator — style.css
 
    VOICE   Precise and engineered: a traffic-engineering instrument, not a toy.
-   IDEA    A signal-controller cabinet at night. Matte asphalt panels,
-           road-paint white lettering in highway-sign condensed type, and
-           the only colour on the page comes from the signal lamps.
+   IDEA    A signal-controller cabinet under a living sky. Frosted-glass
+           panels float over a sky that turns from day to night; road-paint
+           white lettering; colour on the page comes from the signals.
    PICTURE The night junction: signal light spilling onto the asphalt,
            headlight beams, LED lamps and a seven-segment countdown.
    COLOUR  Asphalt #0b0c0e, panel #131417, paint white #f2efe6.
@@ -34,13 +34,13 @@
   --asphalt: #0b0c0e;
   --panel: #131417;
   --panel-2: #18191d;
-  --field: #0e0f12;
+  --field: rgba(8, 9, 12, .58);
   --line: #24252a;
   --line-2: #313238;
   --paint: #f2efe6;
   --text: #e8e5dc;
-  --muted: #9a968c;
-  --dim: #66635c;
+  --muted: #aaa69a;
+  --dim: #7a776f;
   --green: #22e38c;
   --amber: #ffb21a;
   --red: #ff3b30;
@@ -53,7 +53,7 @@
   --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --seg: "DSEG7 Classic", "JetBrains Mono", monospace;
   --ease: cubic-bezier(.2, .75, .2, 1);
-  --spring: cubic-bezier(.3, 1.35, .5, 1);
+  --spring: cubic-bezier(.22, 1, .36, 1);   /* critically damped feel: no overshoot unless a gesture threw it */
   --flow-dur: .9s;
 }
 [data-tone="green"] { --tone: var(--green); }
@@ -64,19 +64,19 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 * { min-width: 0; }
-html { scroll-behavior: smooth; scroll-padding-top: 70px; }
+html { scroll-behavior: smooth; scroll-padding-top: 70px; background: #05070c; }
 body {
   margin: 0;
-  background: var(--asphalt);
+  background: transparent;
   color: var(--text);
   font: 450 16px/1.6 var(--sans);
   overflow-x: clip;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
-/* Fine asphalt grain over the whole page */
-body::before {
-  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0; opacity: .05;
+/* Fine grain over the sky */
+body::after {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0; opacity: .045;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 body > * { position: relative; z-index: 1; }
@@ -92,14 +92,14 @@ kbd { font: 600 11.5px var(--mono); color: var(--muted); border: 1px solid var(-
 .ic { width: 18px; height: 18px; flex: none; fill: currentColor; }
 
 /* ---------- 2. Header & navigation ---------- */
-.app-header { border-bottom: 1px solid var(--line); background: linear-gradient(180deg, #0f1013, var(--asphalt)); }
+.app-header { border-bottom: 1px solid rgba(255, 255, 255, .08); background: linear-gradient(180deg, rgba(10, 11, 14, .55), rgba(10, 11, 14, .25)); }
 .header-inner {
   max-width: 1480px; margin: 0 auto;
   padding: 26px clamp(14px, 2.4vw, 28px) 24px;
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px 24px;
 }
 .brand { display: flex; align-items: center; gap: 18px; }
-.app-header h1 { font-size: clamp(30px, 3.7vw, 54px); font-weight: 900; font-stretch: 125%; text-transform: uppercase; letter-spacing: -.012em; line-height: .95; max-width: 15ch; }
+.app-header h1 { font-size: clamp(30px, 3.7vw, 54px); font-weight: 900; font-stretch: 125%; text-transform: uppercase; letter-spacing: -.02em; line-height: .95; max-width: 15ch; }
 .subtitle { margin: 10px 0 0; color: var(--muted); font: 500 clamp(15px, 1.35vw, 18px)/1.2 var(--sans); font-stretch: 112%; letter-spacing: .01em; }
 
 /* Live mini signal head that mirrors the North–South light */
@@ -121,7 +121,8 @@ kbd { font: 600 11.5px var(--mono); color: var(--muted); border: 1px solid var(-
 .header-status { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip {
   display: inline-flex; align-items: center; gap: 9px; height: 40px; padding: 0 14px;
-  border-radius: 8px; background: var(--panel); border: 1px solid var(--line-2);
+  border-radius: 8px; background: rgba(16, 17, 21, .55); border: 1px solid rgba(255, 255, 255, .12);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
   font: 700 condensed 16px/1 var(--display); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; color: var(--paint);
 }
 .chip small { font: 600 12px var(--mono); color: var(--dim); letter-spacing: 0; text-transform: none; }
@@ -138,8 +139,8 @@ kbd { font: 600 11.5px var(--mono); color: var(--muted); border: 1px solid var(-
   position: sticky; top: 0; z-index: 40;
   display: flex; align-items: center; justify-content: flex-start; gap: 12px;
   padding: 0 clamp(14px, 2.4vw, 28px);
-  background: rgba(11, 12, 14, .86); backdrop-filter: blur(12px) saturate(1.2);
-  border-bottom: 1px solid var(--line);
+  background: rgba(10, 11, 14, .62); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5);
+  border-bottom: 0;
 }
 .nav-links { position: relative; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 .nav-links::-webkit-scrollbar { display: none; }
@@ -168,8 +169,9 @@ main { max-width: 1480px; margin: 0 auto; padding: 22px clamp(14px, 2.4vw, 28px)
 .learn-grid { columns: 3; column-gap: 18px; margin-top: 18px; }
 .learn-grid > .concept { break-inside: avoid; display: block; width: 100%; margin-bottom: 18px; }
 .section-title { margin-bottom: 22px; }
-.section-title h2 { font-size: clamp(32px, 4.5vw, 64px); font-weight: 900; font-stretch: 125%; text-transform: uppercase; line-height: .98; letter-spacing: -.012em; max-width: 20ch; }
-.section-title p { color: var(--muted); margin: 14px 0 0; font-size: 17px; max-width: 70ch; }
+.section-title h2 { font-size: clamp(32px, 4.5vw, 64px); font-weight: 900; font-stretch: 125%; text-transform: uppercase; line-height: .98; letter-spacing: -.02em; max-width: 20ch; }
+.section-title h2 { filter: drop-shadow(0 2px 16px rgba(0, 0, 0, .5)); will-change: transform; }
+.section-title p { color: #e4dfd3; margin: 14px 0 0; font-size: 17px; max-width: 70ch; text-shadow: 0 1px 14px rgba(0, 0, 0, .7); }
 .lane-rule {
   height: 5px; margin-top: 22px; opacity: .55;
   background: repeating-linear-gradient(90deg, var(--paint) 0 34px, transparent 34px 62px);
@@ -179,11 +181,14 @@ main { max-width: 1480px; margin: 0 auto; padding: 22px clamp(14px, 2.4vw, 28px)
 /* ---------- 4. Panels, buttons, inputs, tooltips ---------- */
 .panel {
   position: relative;
-  background: linear-gradient(180deg, #15161a, #111215);
-  border: 1px solid var(--line);
+  /* Frosted glass: the sky shows through, blurred */
+  background: linear-gradient(180deg, rgba(30, 32, 39, .68), rgba(15, 16, 20, .76));
+  -webkit-backdrop-filter: blur(20px) saturate(1.45);
+          backdrop-filter: blur(20px) saturate(1.45);
+  border: 1px solid rgba(255, 255, 255, .09);
   border-radius: var(--radius);
   padding: 18px 20px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04), 0 18px 40px rgba(0, 0, 0, .35);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), inset 0 0 0 1px rgba(255, 255, 255, .015), 0 24px 50px -18px rgba(0, 0, 0, .65);
 }
 /* Cursor spotlight along the panel border */
 .panel::before {
@@ -212,7 +217,7 @@ main { max-width: 1480px; margin: 0 auto; padding: 22px clamp(14px, 2.4vw, 28px)
 }
 .btn span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .btn:hover:not(:disabled) { border-color: #4a4b52; background-color: #1e1f24; transform: translateY(-1px); box-shadow: 0 8px 18px rgba(0, 0, 0, .35); }
-.btn:active:not(:disabled) { transform: translateY(1px) scale(.985); box-shadow: none; }
+.btn:active:not(:disabled) { transform: scale(.97); transition: transform 100ms ease-out; box-shadow: none; }
 .btn:disabled { opacity: .32; cursor: not-allowed; }
 .btn.primary {
   color: #0b0c0e; border-color: var(--paint);
@@ -296,7 +301,7 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
 .intersection-wrap {
   position: relative; width: 100%; max-width: 820px; margin: 0 auto;
   aspect-ratio: 1 / 1; border-radius: 10px; overflow: hidden;
-  background: #17181b; border: 1px solid #26272c;
+  background: #17181b; border: 1px solid rgba(255, 255, 255, .1);
 }
 .intersection-wrap::after {
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 20;
@@ -309,12 +314,13 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
     radial-gradient(circle at 50% 50%, rgba(255, 255, 255, .045), transparent 45%),
     radial-gradient(circle at 20% 30%, rgba(255, 255, 255, .03) 0 1px, transparent 1.2px) 0 0 / 6px 6px,
     radial-gradient(circle at 70% 60%, rgba(0, 0, 0, .35) 0 1px, transparent 1.2px) 0 0 / 5px 5px,
-    #1a1b1e;
+    #3b3e45;
+  --night: 1;
 }
 .intersection > * { position: absolute; }
 
 /* City blocks with 14 px pavements around the lawn */
-.block { width: 290px; height: 290px; background: #2a2b30; box-shadow: 0 0 0 3px #3b3c42; overflow: hidden; }
+.block { width: 290px; height: 290px; background: #73767e; box-shadow: 0 0 0 3px #9a9da5; overflow: hidden; }
 .block.tl { left: 0; top: 0; border-bottom-right-radius: 26px; }
 .block.tr { left: 430px; top: 0; border-bottom-left-radius: 26px; }
 .block.br { left: 430px; top: 430px; border-top-left-radius: 26px; }
@@ -323,7 +329,7 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
   position: absolute;
   background:
     radial-gradient(circle at 30% 40%, rgba(255, 255, 255, .03) 0 1.5px, transparent 2px) 0 0 / 16px 16px,
-    linear-gradient(135deg, #132018, #0e1812);
+    linear-gradient(135deg, #3a6b43, #2c5434);
 }
 .tl .lawn { left: 0; top: 0; right: 14px; bottom: 14px; border-bottom-right-radius: 14px; }
 .tr .lawn { left: 14px; top: 0; right: 0; bottom: 14px; border-bottom-left-radius: 14px; }
@@ -331,17 +337,17 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
 .bl .lawn { left: 0; top: 14px; right: 14px; bottom: 0; border-top-right-radius: 14px; }
 .bldg {
   position: absolute; border-radius: 5px;
-  background: linear-gradient(140deg, #26282f 0%, #1d1f25 55%, #17191e 100%);
-  border: 1px solid #30323a;
+  background: linear-gradient(140deg, #5d626e 0%, #4b505b 55%, #3f434d 100%);
+  border: 1px solid #6c717c;
   box-shadow: 10px 12px 0 rgba(0, 0, 0, .35), inset 0 0 0 6px rgba(255, 255, 255, .015);
 }
 .bldg::after { content: ""; position: absolute; inset: 12px; border-radius: 3px; border: 1px dashed rgba(255, 255, 255, .05); }
-.bldg.b2 { background: linear-gradient(140deg, #2b2629, #1e1a1d); }
-.bldg.b3 { background: linear-gradient(140deg, #222a2f, #191f23); }
-.vent { position: absolute; width: 16px; height: 12px; border-radius: 2px; background: #2f323a; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06), 2px 3px 0 rgba(0, 0, 0, .3); }
+.bldg.b2 { background: linear-gradient(140deg, #6e5d62, #574a4f); }
+.bldg.b3 { background: linear-gradient(140deg, #52616c, #43505a); }
+.vent { position: absolute; width: 16px; height: 12px; border-radius: 2px; background: #7c818c; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06), 2px 3px 0 rgba(0, 0, 0, .3); }
 .tree {
   position: absolute; width: 46px; height: 46px; border-radius: 50%;
-  background: radial-gradient(circle at 36% 34%, #2b5a3a, #183a25 58%, #0e2516);
+  background: radial-gradient(circle at 36% 34%, #5aa56b, #357a48 58%, #22593a);
   box-shadow: 6px 7px 0 rgba(0, 0, 0, .35);
 }
 .tree.sm { width: 32px; height: 32px; }
@@ -349,12 +355,14 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
 .compass b { font: 800 condensed 12px var(--display); color: var(--paint); margin-top: -1px; }
 .compass span { position: absolute; top: -6px; left: 50%; transform: translateX(-50%); border: 5px solid transparent; border-bottom: 7px solid var(--paint); }
 
-.streetlight { width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #ffe2b0; box-shadow: 0 0 8px 2px rgba(255, 205, 140, .8); z-index: 2; }
+.streetlight { width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #ffe2b0; box-shadow: 0 0 8px 2px rgba(255, 205, 140, calc(var(--night) * .8)); z-index: 3; }
 .streetlight::after {
   content: ""; position: absolute; left: 50%; top: 50%; width: 220px; height: 220px; transform: translate(-50%, -50%);
   background: radial-gradient(closest-side, rgba(255, 196, 120, .16), rgba(255, 196, 120, .05) 55%, transparent);
-  mix-blend-mode: screen; pointer-events: none;
+  mix-blend-mode: screen; pointer-events: none; opacity: var(--night);
 }
+/* Darkness over ground and markings; everything that emits light sits above it */
+.night-veil { left: 0; top: 0; width: 720px; height: 720px; z-index: 2; pointer-events: none; background: #0a0f26; mix-blend-mode: multiply; opacity: calc(var(--night) * .78); }
 
 .centerline { z-index: 1; opacity: .72; }
 .cl-n { left: 358px; top: 0; width: 4px; height: 240px; background: repeating-linear-gradient(180deg, #d6aa2a 0 18px, transparent 18px 32px); }
@@ -376,7 +384,7 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
 .intersection[data-ped="WALK"] .crosswalk { opacity: 1; filter: drop-shadow(0 0 6px rgba(232, 241, 255, .75)); }
 
 /* Light pools: the colour of each signal spilling onto the road */
-.pool { z-index: 2; width: 150px; height: 150px; border-radius: 50%; pointer-events: none; mix-blend-mode: screen; opacity: .42;
+.pool { z-index: 3; width: 150px; height: 150px; border-radius: 50%; pointer-events: none; mix-blend-mode: screen; opacity: calc(.12 + var(--night) * .3);
   color: var(--red); background: radial-gradient(closest-side, currentColor, transparent); filter: blur(4px); transition: color .45s ease; }
 .pool[data-state="GREEN"] { color: rgba(34, 227, 140, .55); }
 .pool[data-state="YELLOW"] { color: rgba(255, 178, 26, .7); }
@@ -388,7 +396,7 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
 
 /* Flow chevrons: drawn pointing "down" and rotated for each direction */
 .flow {
-  width: 62px; height: 228px; z-index: 2; opacity: 0; pointer-events: none;
+  width: 62px; height: 228px; z-index: 3; opacity: 0; pointer-events: none;
   transition: opacity .4s;
   --fc: rgba(34, 227, 140, .42);
   background:
@@ -405,8 +413,8 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
 .flow-w { left: 329px; top: 211px; transform: rotate(-90deg); }
 
 .layer { left: 0; top: 0; width: 720px; height: 720px; pointer-events: none; }
-#vehicleLayer { z-index: 3; }
-#pedLayer { z-index: 4; }
+#vehicleLayer { z-index: 4; }
+#pedLayer { z-index: 5; }
 
 /* Vehicles (drawn pointing up; script.js rotates them) */
 .vehicle {
@@ -425,6 +433,7 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
   position: absolute; left: 50%; bottom: calc(100% - 2px); width: 46px; height: 70px; transform: translateX(-50%);
   background: radial-gradient(ellipse 55% 100% at 50% 100%, rgba(255, 246, 220, .34), rgba(255, 246, 220, .1) 50%, transparent 78%);
   clip-path: polygon(34% 100%, 66% 100%, 100% 0, 0 0); mix-blend-mode: screen; pointer-events: none;
+  opacity: calc(.15 + var(--night) * .85);
 }
 .vehicle .lights { position: absolute; left: 1px; right: 1px; height: 4px; }
 .vehicle .front { top: 0; background: radial-gradient(circle, #fffbe8 50%, transparent 62%) left center / 5px 4px no-repeat, radial-gradient(circle, #fffbe8 50%, transparent 62%) right center / 5px 4px no-repeat; filter: drop-shadow(0 0 2px #fff2c4); }
@@ -437,7 +446,7 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
 /* Pedestrians */
 .walker { position: absolute; left: 0; top: 0; width: 12px; height: 12px; margin: -6px 0 0 -6px; }
 .walker i { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--pc, #e8f1ff); box-shadow: 0 0 0 2px rgba(10, 11, 13, .85), 0 0 8px rgba(232, 241, 255, .45); animation: bob .42s ease-in-out infinite alternate; }
-.wait-peds { display: none; left: 0; top: 0; width: 720px; height: 720px; z-index: 4; pointer-events: none; }
+.wait-peds { display: none; left: 0; top: 0; width: 720px; height: 720px; z-index: 5; pointer-events: none; }
 .wait-peds.show { display: block; }
 .wait-ped { position: absolute; width: 11px; height: 11px; border-radius: 50%; background: var(--walk); box-shadow: 0 0 0 2px rgba(10, 11, 13, .85); animation: waitPulse 1.3s ease-out infinite; }
 
@@ -595,8 +604,8 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
 .density-tag[data-level="High"] { background: rgba(255, 106, 43, .14); color: var(--dontwalk); }
 .density-tag[data-level="Congested"] { background: rgba(255, 59, 48, .16); color: var(--red); }
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-.tile { padding: 12px 14px; background: #121316; display: grid; gap: 2px; align-content: start; transition: background-color .3s; }
-.tile:hover { background: #17181c; }
+.tile { padding: 12px 14px; background: rgba(14, 15, 18, .62); display: grid; gap: 2px; align-content: start; transition: background-color .3s; }
+.tile:hover { background: rgba(24, 25, 30, .7); }
 .tile span { font-size: 14px; color: var(--muted); font-weight: 600; }
 .tile b { font: 800 34px/1.05 var(--display); font-stretch: 112%; font-variant-numeric: tabular-nums; color: var(--paint); margin-top: 6px; letter-spacing: -.01em; }
 .tile small { font-size: 13px; color: var(--dim); }
@@ -755,7 +764,7 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
 .concept dt { font: 700 condensed 14px var(--display); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-top: 8px; }
 .concept dd { margin: 0; }
 
-.app-footer { max-width: 1480px; margin: 0 auto; padding: 0 clamp(14px, 2.4vw, 28px) 34px; color: var(--muted); font-size: 14px; }
+.app-footer { max-width: 1480px; margin: 0 auto; padding: 0 clamp(14px, 2.4vw, 28px) 34px; color: #e4dfd3; font-size: 14px; text-shadow: 0 1px 10px rgba(0, 0, 0, .8); }
 .app-footer .lane-rule { margin: 0 0 16px; }
 
 /* ---------- 9. Motion ---------- */
@@ -980,7 +989,9 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
 .story-step:first-of-type { min-height: 60vh; align-items: flex-start; padding-top: 6vh; }
 .story-step:last-child { min-height: 70vh; }
 .story-card {
-  padding: 24px 26px; border-radius: 14px; border: 1px solid var(--line); background: linear-gradient(180deg, #15161a, #111215);
+  padding: 24px 26px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, .09);
+  background: linear-gradient(180deg, rgba(30, 32, 39, .7), rgba(15, 16, 20, .78));
+  -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4);
   opacity: .28; transform: translateY(24px) scale(.98); transition: opacity .6s var(--ease), transform .7s var(--ease), border-color .5s, box-shadow .5s;
 }
 .story-step.active .story-card { opacity: 1; transform: none; border-color: var(--line-2); box-shadow: 0 24px 50px -24px rgba(0, 0, 0, .8); }
@@ -1062,4 +1073,140 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
   .cycle-ped { flex-direction: column; align-items: stretch; gap: 4px; }
   .cycle-total { font-size: 32px; }
   .story-card { padding: 18px; }
+}
+
+
+/* =====================================================================
+   12. Added: living sky, sky switch, story camera
+   ===================================================================== */
+.sky { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; pointer-events: none; }
+
+.sky-chip { gap: 2px; padding: 0 5px 0 4px; }
+.sky-btn {
+  display: grid; place-items: center; width: 32px; height: 30px; border: 0; border-radius: 6px; padding: 0; cursor: pointer;
+  background: transparent; color: var(--muted); transition: background-color .25s, color .25s, transform .25s var(--spring);
+}
+.sky-btn .ic { width: 16px; height: 16px; }
+.sky-btn:hover { color: var(--paint); }
+.sky-btn[aria-pressed="true"] { background: var(--paint); color: #0b0c0e; }
+.sky-btn:active { transform: scale(.92); }
+.sky-btn:focus-visible { outline: 2px solid var(--paint); outline-offset: 1px; }
+.sky-label { min-width: 54px; padding: 0 6px 0 4px; font: 700 condensed 14px var(--display); letter-spacing: .06em; color: var(--paint); text-align: center; }
+
+/* Story camera: the junction zooms gently from step to step */
+.story-frame { position: relative; }
+.story-svg { transform-origin: 50% 50%; transition: transform 1.3s var(--ease); }
+.story-visual[data-step="2"] .story-svg { transform: scale(1.05) translate(0, 2%); }
+.story-visual[data-step="3"] .story-svg { transform: scale(1.12); }
+.story-visual[data-step="4"] .story-svg { transform: scale(1.05) translate(-2%, 0); }
+.story-visual[data-step="5"] .story-svg { transform: scale(1.28); }
+.story-visual[data-step="6"] .story-svg { transform: scale(.98); }
+
+@media (prefers-reduced-motion: reduce) {
+  .story-svg { transform: none !important; }
+}
+
+/* =====================================================================
+   13. Added: ideas from hairline (pointer-answering line figures) and
+       21st.dev (border beam, magnetic buttons)
+   ===================================================================== */
+
+/* Queue towers: an isometric hairline figure of the four queues */
+.queue-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: center; }
+.queue-figure { width: 100%; height: auto; display: block; overflow: visible; touch-action: none; }
+.queue-figure .plate { fill: rgba(12, 13, 16, .85); stroke: #52525b; stroke-width: .9; }
+.queue-figure .plate-side { fill: rgba(6, 7, 9, .9); stroke: #3f3f46; stroke-width: .9; }
+.queue-figure .road { fill: rgba(242, 239, 230, .06); stroke: #3f3f46; stroke-width: .9; }
+.queue-figure .lane { stroke: #d6aa2a; stroke-width: .9; stroke-dasharray: 4 4; opacity: .55; fill: none; }
+.queue-figure .face { stroke: #71717a; stroke-width: .9; stroke-linejoin: round; transition: stroke .25s; }
+.queue-figure .tower.hot .face { stroke: #fafafa; stroke-width: 1.2; }
+.queue-figure .qlabel { font: 700 condensed 13px var(--display); letter-spacing: .06em; fill: #a1a1aa; text-anchor: middle; transition: fill .25s; }
+.queue-figure .tower.hot .qlabel { fill: #fafafa; font-size: 15px; }
+.queue-figure .compass-n { font: 800 condensed 11px var(--display); fill: var(--paint); text-anchor: middle; }
+#queueRead { font-weight: 600; text-transform: none; letter-spacing: 0; font-size: 14px; }
+
+/* FSM: shortest path lights hop by hop */
+#fsmDiagram .node { cursor: pointer; outline: none; }
+#fsmDiagram .node:focus-visible rect.box { stroke: var(--paint); stroke-width: 3; }
+#fsmDiagram .edge.relay path { stroke: var(--paint) !important; stroke-width: 3.4; stroke-dasharray: none; filter: drop-shadow(0 0 5px rgba(255, 255, 255, .8)); transition: stroke .3s, stroke-width .3s; transition-delay: var(--hop, 0s); }
+#fsmDiagram .edge.relay text { fill: var(--paint); }
+#fsmDiagram .node.relay rect.box { stroke-width: 3.2; filter: drop-shadow(0 0 8px var(--tone)); transition-delay: var(--hop, 0s); }
+.fsm-path { margin: 10px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--field); border: 1px solid var(--line); font-size: 14.5px; color: var(--muted); min-height: 2.6em; }
+.fsm-path b { color: var(--paint); }
+.fsm-path .mono { font-size: 13px; color: var(--text); }
+
+/* Conflict graph: the movement under the pointer lights its conflicts */
+#conflictGraph .cg-node { cursor: pointer; transform-box: fill-box; transform-origin: center; transition: transform .45s var(--spring); }
+#conflictGraph .cg-node.hot { transform: scale(1.1); }
+#conflictGraph.hub line { opacity: .15; }
+#conflictGraph.hub line.hot { opacity: 1; stroke-width: 5; filter: drop-shadow(0 0 6px var(--red)); }
+#conflictGraph.hub .elabel { opacity: .25; }
+#conflictGraph.hub .elabel.hot { opacity: 1; }
+.cg-caption { margin: 8px 0 0; text-align: center; font-size: 14px; color: var(--muted); min-height: 2.8em; }
+.cg-caption b { color: var(--paint); }
+
+/* History chart: brush to read a second */
+.history { cursor: crosshair; }
+.history i.brush { opacity: calc(.5 + var(--k, 0) * .5); box-shadow: 0 0 calc(var(--k, 0) * 12px) rgba(242, 239, 230, .7); }
+.history-read { float: right; color: var(--paint); font-weight: 700; text-transform: none; letter-spacing: 0; }
+
+/* Border beam (21st.dev style): a light runs around the live intersection in the signal colour */
+@property --beam { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+.intersection-panel::after {
+  content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1.5px; pointer-events: none; z-index: 2;
+  background: conic-gradient(from var(--beam), transparent 0 72%, color-mix(in srgb, var(--tone, var(--green)) 70%, transparent) 84%, #fff 88%, transparent 90%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+          mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: beam 7s linear infinite;
+}
+@keyframes beam { to { --beam: 360deg; } }
+
+/* Magnetic buttons (21st.dev style): they lean toward the pointer */
+.btn.magnetic { transform: translate(var(--tx, 0px), var(--ty, 0px)); transition: transform .45s var(--spring), background-color .2s, border-color .2s, box-shadow .25s, opacity .2s, background-position .6s var(--ease); }
+.btn.magnetic:hover:not(:disabled) { transform: translate(var(--tx, 0px), calc(var(--ty, 0px) - 1px)); }
+
+/* Sky switch tooltip opens to the right (it sits at the left edge) */
+@media (hover: hover) {
+  .sky-chip[data-tip]:hover::after { left: 0; transform: none; animation: none; }
+}
+@media (max-width: 860px) {
+  .queue-row { grid-template-columns: minmax(0, 1fr); }
+  .queue-figure { max-width: 360px; margin: 0 auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .intersection-panel::after { animation: none; opacity: 0; }
+}
+
+
+/* =====================================================================
+   14. Added: Apple-style refinements (from the apple-design skill)
+   ===================================================================== */
+
+/* Magnetic buttons keep their offset while pressed */
+.btn.magnetic:active:not(:disabled) { transform: translate(var(--tx, 0px), var(--ty, 0px)) scale(.97); transition: transform 100ms ease-out; }
+
+/* Scroll-edge effect: the menu's material fades into the page instead of a 1px line */
+.section-nav::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 16px; pointer-events: none; background: linear-gradient(180deg, rgba(10, 11, 14, .45), rgba(10, 11, 14, 0)); }
+
+/* Glass materialises: blur and scale arrive together with the panel */
+.js .panel.reveal:not(.in) { -webkit-backdrop-filter: blur(0) saturate(1); backdrop-filter: blur(0) saturate(1); transform: translateY(26px) scale(.985); }
+.js .panel.reveal.in { transition: opacity .8s var(--ease), transform .8s var(--ease), backdrop-filter .9s var(--ease), -webkit-backdrop-filter .9s var(--ease); transition-delay: calc(var(--d, 0) * 90ms); }
+
+/* The road car can be grabbed and dragged to move through the page */
+.sr-carwrap { pointer-events: auto; cursor: grab; touch-action: none; }
+.sr-carwrap::before { content: ""; position: absolute; inset: -10px -14px; }
+.sr-carwrap.dragging { cursor: grabbing; }
+.sr-carwrap.dragging .sr-car { scale: 1.14; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .6)); }
+
+/* Phones: very tall glass panels may not get their blur, so use a heavier material */
+@media (max-width: 860px) {
+  .panel, .story-card { background: linear-gradient(180deg, rgba(26, 28, 34, .94), rgba(14, 15, 19, .96)); }
+}
+/* Respect "reduce transparency" and "increase contrast" */
+@media (prefers-reduced-transparency: reduce) {
+  .panel, .story-card, .chip, .section-nav, .app-header { background: #121317 !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+}
+@media (prefers-contrast: more) {
+  :root { --muted: #d8d4ca; --dim: #b5b1a7; }
+  .panel, .story-card { background: #0d0e11 !important; border-color: rgba(255, 255, 255, .5) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 }

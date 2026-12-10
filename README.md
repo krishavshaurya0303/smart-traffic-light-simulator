@@ -46,6 +46,24 @@ white lettering, and **the only colours come from the signals themselves** — g
 titles and narrow (condensed) for road-sign style labels; maths is set in JetBrains Mono, and the phase countdown
 uses a seven-segment LED face (DSEG7) like a real pedestrian countdown timer.
 
+**Sky and glass.** A living sky sits behind the whole page (canvas): sun, drifting clouds, stars, moon and a city
+skyline cycle through day → sunset → night → dawn in about 2½ minutes, or stay on Day/Night with the switch in
+the header. Every panel is frosted glass, so the sky shows through, blurred. The junction follows the sky: it is
+brighter by day; at night the ground darkens, streetlights come on and headlight beams glow.
+
+**Ideas taken from other projects** (re-built by hand in plain JavaScript; no code copied):
+
+* From *hairline* (thin-line figures that answer the pointer): **queue towers** — an isometric figure in
+  Statistics whose four towers are the live queues and spring up under the pointer; a **shortest-path relay** —
+  point at a state in the FSM diagram and the breadth-first-search path from the current state lights hop by hop;
+  a **conflict hub** — point at NS, EW or PED to light its pairs in C; a **history brush** on the waiting chart.
+* From 21st.dev components: a **border beam** running round the live intersection in the signal colour, and
+  **magnetic buttons**.
+* From Apple's interface guidelines: instant press feedback, critically damped springs (bounce only after a
+  flick), smooth momentum scrolling, a **draggable road car** (1:1 tracking, momentum projection, rubber-band
+  edges), glass that materialises as panels appear, and support for *reduce motion*, *reduce transparency* and
+  *increase contrast* settings.
+
 Two sections are written for people who have not studied the maths:
 
 * **Signal timings** — five cards (Go time, Finish crossing, Safety gap, Walk, Finish on foot) with a slider,
@@ -286,6 +304,9 @@ Refused requests are logged as **BLOCKED**, shown in red in the *Live Safety and
 | `previewTimings`, `syncTimingCards`, `renderTimingInsights`, `renderCyclePlayhead` | Timing sliders, the one-cycle bar, plain-language facts and the live marker |
 | `setupStory`, `setStoryStep`, `setStoryState` | The "How a traffic light thinks" scroll story (driven by λ from the model) |
 | `setupScrollExperience`, `buildRoadMarks`, `tickScrollUi`, `splitTitles` | Scroll road car, section signals, parallax, progress line, word-by-word titles |
+| `setupSky`, `skyFrame`, `drawSky`, `nightAt` | Living sky canvas, day/night timing and the junction's night level |
+| `setupSmoothWheel`, `glideStep`, `setupRoadCarDrag`, `projectMomentum` | Momentum scrolling and the draggable road car |
+| `buildQueueFigure`, `shortestPath`, `showRelay`, `setupConflictHub`, `setupHistoryBrush` | Pointer-answering figures (queue towers, path relay, conflict hub, chart brush) |
 | `runSelfVerification` | Computed proofs listed on the page |
 
 ## 11. Demonstration sequence for the faculty (about 10 minutes)
@@ -295,12 +316,13 @@ Refused requests are logged as **BLOCKED**, shown in red in the *Live Safety and
 3. **Watch one change.** NS_GREEN → NS_YELLOW → ALL_RED_AFTER_NS → EW_GREEN. Show the event log, the highlighted FSM node, the token travelling along the edge, the dashed "next" edge, the highlighted truth-table row and A = {NS} → {NS} → ∅ → {EW}. Point at the **signal timing diagram** under the map: green bars on the NS and EW rows never overlap, and there is always a red gap (all-red) between them.
 4. **Pedestrian Request** during a green. Point out P = 1, the waiting pedestrians and "STOP — request pending". At the next all-red the walk starts, all vehicles stay red, R shows which direction resumes; clearance follows; then that direction gets green.
 5. **Signal timings.** Drag the Green slider: the big number, the cycle bar and the plain facts update at once; the change starts with the next phase. Then scroll through **How a traffic light thinks** to explain the cycle in everyday words.
-6. **Speed 4×** to show queues growing and draining; switch Traffic to **Heavy** and show the queue bars, max queue and density.
-7. **Manual mode.** Press *Manual Next Phase* in green → yellow. Press it again at once → **REFUSED — clearance protected**. Wait, press again → all-red → next green.
-8. **Safety test.** From NS_GREEN choose *Jump to EW_GREEN* → refused with the failed checks. Choose *NS + EW green together* → **UNSAFE** in red, SAFE = 0 shown, lights unchanged, header still SAFE.
-9. **Timings.** Type `-5` for Green → error, nothing applied. Type `20` → applied from the next phase.
-10. **Pause / Resume / Reset.** Pause freezes everything; Reset restores the initial state, timers, queues and statistics.
-11. **Walk through the maths panels A–F** and the "How Discrete Mathematics Controls a Traffic Signal" section.
+6. **Point and drag.** In Statistics, point at a queue tower; in the FSM diagram, point at PED_WALK to light the shortest path; drag the red car on the right-hand road to fly through the page. Use the header switch to show day and night.
+7. **Speed 4×** to show queues growing and draining; switch Traffic to **Heavy** and show the queue bars, max queue and density.
+8. **Manual mode.** Press *Manual Next Phase* in green → yellow. Press it again at once → **REFUSED — clearance protected**. Wait, press again → all-red → next green.
+9. **Safety test.** From NS_GREEN choose *Jump to EW_GREEN* → refused with the failed checks. Choose *NS + EW green together* → **UNSAFE** in red, SAFE = 0 shown, lights unchanged, header still SAFE.
+10. **Timings.** Type `-5` for Green → error, nothing applied. Type `20` → applied from the next phase.
+11. **Pause / Resume / Reset.** Pause freezes everything; Reset restores the initial state, timers, queues and statistics.
+12. **Walk through the maths panels A–F** and the "How Discrete Mathematics Controls a Traffic Signal" section.
 
 ## 12. Viva questions and answers
 
