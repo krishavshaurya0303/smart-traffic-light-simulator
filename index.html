@@ -69,6 +69,7 @@
     <a href="#simulator">Simulator</a>
     <a href="#timings">Timings</a>
     <a href="#story">How it works</a>
+    <a href="#journey">Milestones</a>
     <a href="#monitor">Safety monitor</a>
     <a href="#stats">Statistics</a>
     <a href="#math">Discrete maths</a>
@@ -480,6 +481,111 @@
             <a class="btn small story-cta" href="#simulator">Try it in the simulator</a>
           </div>
         </article>
+      </div>
+    </div>
+  </section>
+
+<!-- ===================== Milestones: a pinned scene that scrolls sideways ===================== -->
+  <section class="journey" id="journey" aria-label="From maths to a working signal: seven milestones">
+    <div class="journey-pin">
+      <div class="journey-head">
+        <div>
+          <span class="journey-kicker">The build, step by step</span>
+          <h2>From maths to a <em>working signal.</em></h2>
+        </div>
+        <div class="journey-meta"><b>7 milestones</b><span>scroll to drive through them</span></div>
+      </div>
+      <div class="journey-stage">
+        <div class="journey-track" id="journeyTrack">
+          <div class="journey-road" aria-hidden="true"><i class="journey-current" id="journeyCurrent"></i></div>
+        <article class="mile" data-i="0">
+          <div class="mile-post" aria-hidden="true"><span class="mile-head"><i class="r"></i><i class="y"></i><i class="g"></i></span><span class="mile-pole"></span></div>
+          <div class="mile-node" aria-hidden="true"></div>
+          <div class="mile-card">
+            <div class="mile-top"><span class="mile-count">Milestone 1 of 7</span><span class="mile-state"></span></div>
+            <span class="mile-topic">Set theory</span>
+            <h3>Name every situation</h3>
+            <p>The signal can only ever be in one of 8 states. Listing them all first means nothing can surprise the controller.</p>
+            <p class="mile-maths mono">Q = {NS_GREEN, …, PED_CLEARANCE}, |Q| = 8</p>
+          </div>
+        </article>
+        <article class="mile" data-i="1">
+          <div class="mile-post" aria-hidden="true"><span class="mile-head"><i class="r"></i><i class="y"></i><i class="g"></i></span><span class="mile-pole"></span></div>
+          <div class="mile-node" aria-hidden="true"></div>
+          <div class="mile-card">
+            <div class="mile-top"><span class="mile-count">Milestone 2 of 7</span><span class="mile-state"></span></div>
+            <span class="mile-topic">Functions</span>
+            <h3>Decide the lights</h3>
+            <p>For every state, write down exactly what the three lights show. That is the output function of the machine.</p>
+            <p class="mile-maths mono">λ(NS_GREEN) = (GREEN, RED, STOP)</p>
+          </div>
+        </article>
+        <article class="mile" data-i="2">
+          <div class="mile-post" aria-hidden="true"><span class="mile-head"><i class="r"></i><i class="y"></i><i class="g"></i></span><span class="mile-pole"></span></div>
+          <div class="mile-node" aria-hidden="true"></div>
+          <div class="mile-card">
+            <div class="mile-top"><span class="mile-count">Milestone 3 of 7</span><span class="mile-state"></span></div>
+            <span class="mile-topic">Relations</span>
+            <h3>Write down the conflicts</h3>
+            <p>List every pair of movements that must never run together: the conflict relation.</p>
+            <p class="mile-maths mono">C = {(NS,EW), (NS,PED), (EW,PED), …}</p>
+          </div>
+        </article>
+        <article class="mile" data-i="3">
+          <div class="mile-post" aria-hidden="true"><span class="mile-head"><i class="r"></i><i class="y"></i><i class="g"></i></span><span class="mile-pole"></span></div>
+          <div class="mile-node" aria-hidden="true"></div>
+          <div class="mile-card">
+            <div class="mile-top"><span class="mile-count">Milestone 4 of 7</span><span class="mile-state"></span></div>
+            <span class="mile-topic">Boolean algebra</span>
+            <h3>Turn the rule into logic</h3>
+            <p>One expression says “never two conflicting movements at once”. The computer checks it before every change.</p>
+            <p class="mile-maths mono">SAFE = ¬(NS∧EW) ∧ ¬(NS∧PED) ∧ ¬(EW∧PED)</p>
+          </div>
+        </article>
+        <article class="mile" data-i="4">
+          <div class="mile-post" aria-hidden="true"><span class="mile-head"><i class="r"></i><i class="y"></i><i class="g"></i></span><span class="mile-pole"></span></div>
+          <div class="mile-node" aria-hidden="true"></div>
+          <div class="mile-card">
+            <div class="mile-top"><span class="mile-count">Milestone 5 of 7</span><span class="mile-state"></span></div>
+            <span class="mile-topic">Finite state machine</span>
+            <h3>Choose the next state</h3>
+            <p>When a phase ends, the transition function picks exactly one next state — using the pedestrian request and the resume direction.</p>
+            <p class="mile-maths mono">δ(ALL_RED_AFTER_NS, T ∧ P) = PED_WALK</p>
+          </div>
+        </article>
+        <article class="mile" data-i="5">
+          <div class="mile-post" aria-hidden="true"><span class="mile-head"><i class="r"></i><i class="y"></i><i class="g"></i></span><span class="mile-pole"></span></div>
+          <div class="mile-node" aria-hidden="true"></div>
+          <div class="mile-card">
+            <div class="mile-top"><span class="mile-count">Milestone 6 of 7</span><span class="mile-state"></span></div>
+            <span class="mile-topic">Sets in action</span>
+            <h3>Simulate real traffic</h3>
+            <p>Cars arrive at random, queue at red, leave one by one on green, and never enter a junction that is not empty.</p>
+            <p class="mile-maths mono">waiting = |V_N ∪ V_S ∪ V_E ∪ V_W|</p>
+          </div>
+        </article>
+        <article class="mile" data-i="6">
+          <div class="mile-post" aria-hidden="true"><span class="mile-head"><i class="r"></i><i class="y"></i><i class="g"></i></span><span class="mile-pole"></span></div>
+          <div class="mile-node" aria-hidden="true"></div>
+          <div class="mile-card">
+            <div class="mile-top"><span class="mile-count">Milestone 7 of 7</span><span class="mile-state"></span></div>
+            <span class="mile-topic">Verification</span>
+            <h3>Prove it works</h3>
+            <p>Ten checks run on every page load, and a 3,000-second random test found zero safety violations.</p>
+            <p class="mile-maths mono">10 / 10 checks ✓ · 0 violations</p>
+          </div>
+        </article>
+        </div>
+        <div class="journey-car" aria-hidden="true"><div class="vehicle" id="journeyCar"><i class="beam"></i><i class="lights front"></i><i class="lights rear"></i></div></div>
+      </div>
+      <div class="journey-hud">
+        <div class="jhud-left"><span class="jlive"></span><span id="journeyStep">Milestone 1</span><b id="journeyPct">0%</b></div>
+        <div class="jhud-mid">
+          <button type="button" class="jarrow" id="journeyPrev" aria-label="Previous milestone">←</button>
+          <div class="jdots" id="journeyDots"><button type="button" class="jdot" data-i="0" aria-label="Go to milestone 1"></button><button type="button" class="jdot" data-i="1" aria-label="Go to milestone 2"></button><button type="button" class="jdot" data-i="2" aria-label="Go to milestone 3"></button><button type="button" class="jdot" data-i="3" aria-label="Go to milestone 4"></button><button type="button" class="jdot" data-i="4" aria-label="Go to milestone 5"></button><button type="button" class="jdot" data-i="5" aria-label="Go to milestone 6"></button><button type="button" class="jdot" data-i="6" aria-label="Go to milestone 7"></button></div>
+          <button type="button" class="jarrow" id="journeyNext" aria-label="Next milestone">→</button>
+        </div>
+        <div class="jhud-right"><b id="journeyCount">01</b> / 07 milestones</div>
       </div>
     </div>
   </section>

@@ -1723,7 +1723,7 @@ function tickScrollUi() {
 
   // The car on the road (desktop only)
   const road = el('scrollRoad');
-  let moving = false;
+  let moving = updateJourney();
   if (road && road.offsetWidth) {
     const target = carTrackY(p, road.clientHeight);
     if (!scrollUi.dragging) {
@@ -1744,7 +1744,7 @@ function setupScrollExperience() {
   scrollUi.titles = Array.from(document.querySelectorAll('.section-title h2'));
   el('srCar').classList.add('braking');
   window.addEventListener('scroll', onScrollUi, { passive: true });
-  const rebuild = () => { clearTimeout(scrollUi.rebuildTimer); scrollUi.rebuildTimer = setTimeout(buildRoadMarks, 200); };
+  const rebuild = () => { clearTimeout(scrollUi.rebuildTimer); scrollUi.rebuildTimer = setTimeout(() => { layoutJourney(); buildRoadMarks(); }, 200); };
   window.addEventListener('resize', rebuild);
   if ('ResizeObserver' in window) {
     const pageObserver = new ResizeObserver(rebuild);
@@ -2292,6 +2292,88 @@ function setupRoadCarDrag() {
   wrap.addEventListener('pointercancel', end);
 }
 
+/* ---------- milestones: vertical scroll drives a sideways journey ----------
+ * How it works (the same idea as the reference site):
+ *   1. The section is made tall; inside it a 100vh "pin" stays stuck (position: sticky).
+ *   2. Scroll progress through the section (0..1) becomes a sideways distance.
+ *   3. The track eases toward that distance every frame (a lerp), which is what
+ *      makes it feel smooth, and the milestone nearest the car becomes active. */
+const journey = { x: 0, target: 0, top: 0, scrollable: 0, centers: [], vw: 0, active: -1, ready: false };
+
+function layoutJourney() {
+  const section = el('journey');
+  const track = el('journeyTrack');
+  if (!section || !track) return;
+  const stage = section.querySelector('.journey-stage');
+  const vw = stage.clientWidth;
+  const cards = Array.from(track.querySelectorAll('.mile'));
+  const cardW = cards[0].offsetWidth;
+  const gap = Math.max(60, Math.min(170, vw * 0.11));
+  const padL = vw / 2 - cardW / 2;
+  cards.forEach((c, i) => { c.style.left = (padL + i * (cardW + gap)).toFixed(0) + 'px'; });
+  const trackW = padL * 2 + cards.length * cardW + (cards.length - 1) * gap;
+  track.style.width = trackW.toFixed(0) + 'px';
+  journey.vw = vw;
+  journey.scrollable = Math.max(1, trackW - vw);
+  journey.centers = cards.map((_, i) => padL + i * (cardW + gap) + cardW / 2);
+  section.style.height = (window.innerHeight + journey.scrollable).toFixed(0) + 'px';  // 1 px down = 1 px sideways
+  journey.top = section.getBoundingClientRect().top + window.scrollY;
+  journey.ready = true;
+}
+
+/** Called from the scroll tick; returns true while the track is still easing. */
+function updateJourney() {
+  if (!journey.ready) return false;
+  const p = Math.min(1, Math.max(0, (window.scrollY - journey.top) / journey.scrollable));
+  journey.target = p * journey.scrollable;
+  journey.x += (journey.target - journey.x) * (reduceMotion ? 1 : 0.12);
+  const settled = Math.abs(journey.target - journey.x) < 0.4;
+  if (settled) journey.x = journey.target;
+  el('journeyTrack').style.transform = `translate3d(${(-journey.x).toFixed(1)}px, 0, 0)`;
+  const carX = journey.x + journey.vw / 2;
+  el('journeyCurrent').style.width = carX.toFixed(0) + 'px';
+  el('journeyCar').classList.toggle('backward', scrollUi.dir < 0);
+
+  let idx = 0;
+  journey.centers.forEach((c, i) => { if (Math.abs(c - carX) < Math.abs(journey.centers[idx] - carX)) idx = i; });
+  if (idx !== journey.active) {
+    journey.active = idx;
+    document.querySelectorAll('#journeyTrack .mile').forEach((m, i) => {
+      m.classList.toggle('passed', i < idx);
+      m.classList.toggle('active', i === idx);
+      m.classList.toggle('upcoming', i > idx);
+    });
+    document.querySelectorAll('#journeyDots .jdot').forEach((d, i) => { d.classList.toggle('on', i === idx); d.classList.toggle('passed', i < idx); });
+    setText('journeyStep', `Milestone ${idx + 1}`);
+    setText('journeyCount', String(idx + 1).padStart(2, '0'));
+    el('journeyPrev').disabled = idx === 0;
+    el('journeyNext').disabled = idx === journey.centers.length - 1;
+  }
+  setText('journeyPct', Math.round((journey.x / journey.scrollable) * 100) + '%');
+  return !settled;
+}
+
+/** Glides the page so milestone i sits under the car. */
+function goToMilestone(i) {
+  const k = Math.max(0, Math.min(journey.centers.length - 1, i));
+  const y = journey.top + Math.max(0, Math.min(journey.scrollable, journey.centers[k] - journey.vw / 2));
+  if (reduceMotion) { window.scrollTo({ top: y, behavior: 'instant' }); return; }
+  glide.current = window.scrollY;
+  glide.target = y;
+  glide.active = true;
+  if (!glide.raf) glide.raf = requestAnimationFrame(glideStep);
+}
+
+function setupJourney() {
+  if (!el('journey')) return;
+  layoutJourney();
+  el('journeyPrev').addEventListener('click', () => goToMilestone(journey.active - 1));
+  el('journeyNext').addEventListener('click', () => goToMilestone(journey.active + 1));
+  document.querySelectorAll('#journeyDots .jdot').forEach((d, i) => d.addEventListener('click', () => goToMilestone(i)));
+  window.addEventListener('resize', () => { layoutJourney(); requestScrollTick(); });
+  updateJourney();
+}
+
 /* ---------- motion helpers (UI only; they never touch the simulation) ---------- */
 
 /** Restarts a one-shot CSS animation by removing and re-adding its class. */
@@ -2835,6 +2917,7 @@ function init() {
   setupSpotlight();
   setupStory();
   updateTimingPreview();
+  setupJourney();
   setupScrollExperience();
   setupSky();
   setupSmoothWheel();

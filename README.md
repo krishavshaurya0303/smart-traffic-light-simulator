@@ -64,6 +64,11 @@ brighter by day; at night the ground darkens, streetlights come on and headlight
   edges), glass that materialises as panels appear, and support for *reduce motion*, *reduce transparency* and
   *increase contrast* settings.
 
+**Milestones** — a pinned section whose vertical scroll moves a road of seven build milestones sideways
+(maths → working signal). A car drives along, each milestone's light turns red → amber → green, and a bar shows
+progress, ← → buttons and dots. Technique: a tall section, a `position: sticky` 100vh scene, scroll progress
+mapped to `translateX`, and per-frame easing (`x += (target − x) × 0.12`) for smoothness.
+
 Two sections are written for people who have not studied the maths:
 
 * **Signal timings** — five cards (Go time, Finish crossing, Safety gap, Walk, Finish on foot) with a slider,
