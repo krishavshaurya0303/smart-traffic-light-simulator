@@ -1303,3 +1303,21 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
   .journey-head { padding-top: 56px; } .journey-head h2 { font-size: clamp(26px, 3.2vw, 44px); }
   .mile-card p:not(.mile-maths) { display: none; }
 }
+
+/* Keep the intersection and everyday controls above the optional material. */
+.app-header h1 { max-width: none; font-size: clamp(1.5rem, 3vw, 2.5rem); }
+.header-status, .nav-status, #scrollRoad { display: none; }
+.phase-copy { min-width: 0; }
+.phase-copy .phase-name { font: 700 clamp(1.05rem, 2vw, 1.4rem)/1.35 Archivo, sans-serif; }
+.sim-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.crossing-status { margin: 12px 0 0; }
+.disclosure { margin-top: 16px; }
+.disclosure > summary { cursor: pointer; font-weight: 700; padding: 16px 20px; }
+.disclosure > summary:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
+.disclosure > ol { margin: 0 20px 20px; padding-inline-start: 1.3em; }
+.disclosure li + li { margin-top: .55em; }
+.settings-body, .diagnostics { padding: 0 20px 20px; }
+.settings-body .control-grid { margin: 0 0 16px; }
+.sky-setting { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; }
+#settings > .timings-panel, #explore > .panel { margin: 0 12px 12px; }
+#explore > .diagnostics { padding-top: 16px; }

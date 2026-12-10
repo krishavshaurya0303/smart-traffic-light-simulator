@@ -19,6 +19,12 @@ Source: Deploy from a branch → Branch: `main`, folder `/ (root)` → Save**. T
 
 ---
 
+## Try the simulator
+
+Press **Start** to watch traffic take turns. Press **Cross the street** to ask for a walk signal, then watch what happens at the next safe gap. The same Start button lets you pause and resume.
+
+Open **How it works** for three quick steps, **Settings** for manual control and timing options, or **Explore the math** for the event log, safety tests, and diagrams.
+
 ## 1. Objectives
 
 1. Model a traffic signal as a **finite state machine** with 8 states and 11 permitted transitions.

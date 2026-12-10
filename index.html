@@ -41,16 +41,10 @@
       <div class="logo-head rise" style="--d:0" id="logoHead" data-state="GREEN" aria-hidden="true"><i class="r"></i><i class="y"></i><i class="g"></i></div>
       <div class="brand-text">
         <h1 class="rise" style="--d:1">Smart Traffic Light Simulator</h1>
-        <p class="subtitle rise" style="--d:2">An Application of Discrete Mathematics</p>
+        <p class="subtitle rise" style="--d:2">Watch cars take turns and try crossing the street.</p>
       </div>
     </div>
     <div class="header-status rise" style="--d:3">
-      <div class="chip sky-chip" role="group" aria-label="Sky" data-tip="Sky: lock it to day or night, or let it cycle (about 2½ minutes per day)">
-        <button type="button" class="sky-btn" data-sky="day" aria-pressed="false" aria-label="Always day"><svg class="ic"><use href="#i-sun"/></svg></button>
-        <button type="button" class="sky-btn" data-sky="auto" aria-pressed="true" aria-label="Day and night cycle"><svg class="ic"><use href="#i-auto"/></svg></button>
-        <button type="button" class="sky-btn" data-sky="night" aria-pressed="false" aria-label="Always night"><svg class="ic"><use href="#i-moon"/></svg></button>
-        <span class="sky-label" id="skyLabel">Day</span>
-      </div>
       <div class="chip status-chip" id="statusPill" data-tip="Simulation status">
         <span class="led"></span><span id="statusText">READY</span>
       </div>
@@ -67,13 +61,9 @@
   <a class="nav-brand" href="#top" aria-label="Back to top"><span class="mini-head" id="navHead" data-state="GREEN"><i class="r"></i><i class="y"></i><i class="g"></i></span></a>
   <div class="nav-links" id="navLinks">
     <a href="#simulator">Simulator</a>
-    <a href="#timings">Timings</a>
-    <a href="#story">How it works</a>
-    <a href="#journey">Milestones</a>
-    <a href="#monitor">Safety monitor</a>
-    <a href="#stats">Statistics</a>
-    <a href="#math">Discrete maths</a>
-    <a href="#learn">Maths lesson</a>
+    <a href="#walkthrough">How it works</a>
+    <a href="#settings">Settings</a>
+    <a href="#explore">Explore the math</a>
     <span class="nav-ink" id="navInk" aria-hidden="true"></span>
   </div>
   <div class="nav-status" aria-hidden="true"><span id="navState">q = NS_GREEN</span><span class="nav-safe safe" id="navSafety">SAFE</span></div>
@@ -208,14 +198,6 @@
         </div>
       </div>
 
-      <!-- Signal timing diagram: what each signal showed over the last 60 s -->
-      <div class="timing-diagram">
-        <div class="td-head"><span>Signal timing diagram</span><small>last 60 s of simulation · greens never overlap</small></div>
-        <canvas id="timingCanvas" role="img" aria-label="Signal timing diagram of the North–South, East–West and pedestrian signals over the last 60 seconds"></canvas>
-      </div>
-
-      <!-- Phase strip: the FSM cycle at a glance -->
-      <ol class="phase-strip" id="phaseStrip" aria-label="Signal phase sequence"></ol>
       <p class="legend">
         <span><i class="lg lg-green"></i>Go</span>
         <span><i class="lg lg-yellow"></i>Clear the junction</span>
@@ -228,11 +210,10 @@
     <div class="side-col">
       <!-- C. Traffic signal information panel -->
       <div class="panel info-panel rise" style="--d:4" data-tone="green">
-        <div class="panel-head"><h2>Traffic Signal Information</h2><span class="kicker" id="infoStateCode">NS_GREEN</span></div>
+        <div class="panel-head"><h2>What’s happening</h2></div>
         <div class="phase-hero">
           <div class="phase-copy">
-            <div class="label">Current phase</div>
-            <div class="phase-name" id="infoPhase">North–South GREEN</div>
+            <div class="phase-name" id="infoPhase" role="status">Ready to start</div>
           </div>
           <div class="readout" data-tip="Time remaining in the current phase">
             <div class="seg7" aria-hidden="true"><span class="ghost">88.8</span><span class="val" id="infoRemaining">12.0</span></div>
@@ -240,32 +221,28 @@
           </div>
         </div>
         <div class="progress" aria-hidden="true"><div id="phaseProgress"></div></div>
-        <p class="remaining-note" id="infoRemainingNote">Press Start to run the automatic cycle.</p>
-        <dl class="kv">
-          <dt>Active direction</dt><dd id="infoActive">North–South vehicles</dd>
-          <dt>Next phase</dt><dd id="infoNext">North–South YELLOW</dd>
-          <dt>North–South</dt><dd><span class="sig-word" id="infoNS">GREEN</span></dd>
-          <dt>East–West</dt><dd><span class="sig-word" id="infoEW">RED</span></dd>
-          <dt>Pedestrian</dt><dd><span class="sig-word" id="infoPed">STOP</span></dd>
-          <dt data-tip="R: which vehicle direction gets the next green after a pedestrian phase">Resume after walk</dt><dd id="infoResume">—</dd>
-        </dl>
+        <p class="remaining-note" id="infoRemainingNote">Press Start to watch the lights change.</p>
+        <div class="sim-actions">
+          <button type="button" class="btn primary" id="btnStart"><svg class="ic" aria-hidden="true"><use id="runIcon" href="#i-play"/></svg><span id="runLabel">Start</span></button>
+          <button type="button" class="btn ped" id="btnPed"><svg class="ic" aria-hidden="true"><use href="#i-walk"/></svg><span>Cross the street</span></button>
+          <button type="button" class="btn ghost" id="btnReset">Reset</button>
+        </div>
+        <p class="crossing-status" id="crossingStatus" role="status" hidden></p>
       </div>
+      <details class="panel disclosure" id="walkthrough">
+        <summary>How it works</summary>
+        <ol>
+          <li><strong>One road goes.</strong> Cars on the other road wait at red.</li>
+          <li><strong>Both roads stop briefly.</strong> Yellow gives cars time to clear the junction before the other road gets green.</li>
+          <li><strong>Try crossing.</strong> Press “Cross the street.” At the next safe gap, both roads stay red while pedestrians cross.</li>
+        </ol>
+      </details>
+    </div>
+  </section>
 
-      <!-- Simulation controls -->
-      <div class="panel controls-panel rise" style="--d:5">
-        <div class="panel-head"><h2>Simulation Controls</h2><span class="kbd-hint"><kbd>Space</kbd><kbd>N</kbd><kbd>P</kbd></span></div>
-
-        <div class="btn-grid">
-          <button class="btn primary magnetic" id="btnStart" data-tip="Start from the initial state q₀ = NS_GREEN"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span>Start Simulation</span></button>
-          <button class="btn" id="btnPause" data-tip="Freeze timers, vehicles and pedestrians"><svg class="ic" aria-hidden="true"><use href="#i-pause"/></svg><span>Pause</span></button>
-          <button class="btn" id="btnResume" data-tip="Continue from the paused instant"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span>Resume</span></button>
-          <button class="btn danger" id="btnReset" data-tip="Restore the initial state, timers, queues and statistics"><svg class="ic" aria-hidden="true"><use href="#i-reset"/></svg><span>Reset</span></button>
-        </div>
-        <div class="btn-grid two">
-          <button class="btn accent magnetic" id="btnNext" data-tip="Ask δ for the next permitted state. Clearance intervals cannot be skipped."><svg class="ic" aria-hidden="true"><use href="#i-next"/></svg><span>Manual Next Phase</span></button>
-          <button class="btn ped magnetic" id="btnPed" data-tip="Store a pedestrian request P = 1; it is served at the next all-red"><svg class="ic" aria-hidden="true"><use href="#i-walk"/></svg><span id="btnPedLabel">Pedestrian Request</span></button>
-        </div>
-
+  <details class="panel disclosure" id="settings">
+    <summary>Settings</summary>
+    <div class="settings-body">
         <div class="control-grid">
           <div class="control-row">
             <span class="control-label">Mode</span>
@@ -299,16 +276,16 @@
             </label>
           </div>
         </div>
-
+      <button type="button" class="btn" id="btnNext">Next phase</button>
+      <div class="sky-setting"><span>Lighting</span>
+      <div class="chip sky-chip" role="group" aria-label="Sky" data-tip="Sky: lock it to day or night, or let it cycle (about 2½ minutes per day)">
+        <button type="button" class="sky-btn" data-sky="day" aria-pressed="false" aria-label="Always day"><svg class="ic"><use href="#i-sun"/></svg></button>
+        <button type="button" class="sky-btn" data-sky="auto" aria-pressed="true" aria-label="Day and night cycle"><svg class="ic"><use href="#i-auto"/></svg></button>
+        <button type="button" class="sky-btn" data-sky="night" aria-pressed="false" aria-label="Always night"><svg class="ic"><use href="#i-moon"/></svg></button>
+        <span class="sky-label" id="skyLabel">Day</span>
       </div>
-      <!-- 10. Event log -->
-      <div class="panel log-panel rise" style="--d:6" id="log">
-        <div class="panel-head"><h2>Event log</h2><span class="muted" id="logCount">0 events</span><button class="btn small ghost" id="btnClearLog">Clear Log</button></div>
-        <ol class="event-log" id="eventLog" aria-live="polite"></ol>
       </div>
     </div>
-  </section>
-
   <!-- ===================== Signal timings, in plain words ===================== -->
   <section class="panel timings-panel reveal" id="timings">
     <div class="panel-head">
@@ -376,12 +353,40 @@
       </div>
     </form>
   </section>
+  </details>
 
+  <details class="panel disclosure" id="explore">
+    <summary>Explore the math</summary>
+    <div class="panel diagnostics">
+      <h2>Signal details</h2>
+      <p class="kicker" id="infoStateCode">NS_GREEN</p>
+        <dl class="kv">
+          <dt>Active direction</dt><dd id="infoActive">North–South vehicles</dd>
+          <dt>Next phase</dt><dd id="infoNext">North–South YELLOW</dd>
+          <dt>North–South</dt><dd><span class="sig-word" id="infoNS">GREEN</span></dd>
+          <dt>East–West</dt><dd><span class="sig-word" id="infoEW">RED</span></dd>
+          <dt>Pedestrian</dt><dd><span class="sig-word" id="infoPed">STOP</span></dd>
+          <dt data-tip="R: which vehicle direction gets the next green after a pedestrian phase">Resume after walk</dt><dd id="infoResume">—</dd>
+        </dl>
+      <!-- Signal timing diagram: what each signal showed over the last 60 s -->
+      <div class="timing-diagram">
+        <div class="td-head"><span>Signal timing diagram</span><small>last 60 s of simulation · greens never overlap</small></div>
+        <canvas id="timingCanvas" role="img" aria-label="Signal timing diagram of the North–South, East–West and pedestrian signals over the last 60 seconds"></canvas>
+      </div>
+
+      <!-- Phase strip: the FSM cycle at a glance -->
+      <ol class="phase-strip" id="phaseStrip" aria-label="Signal phase sequence"></ol>
+    </div>
+      <!-- 10. Event log -->
+      <div class="panel log-panel rise" style="--d:6" id="log">
+        <div class="panel-head"><h2>Event log</h2><span class="muted" id="logCount">0 events</span><button class="btn small ghost" id="btnClearLog">Clear Log</button></div>
+        <ol class="event-log" id="eventLog" aria-live="polite"></ol>
+      </div>
   <!-- ===================== How it works, in plain words (scroll story) ===================== -->
   <section class="story-section" id="story">
     <div class="section-title reveal">
       <h2>How a traffic light thinks</h2>
-      <p>Scroll slowly. The junction on the left follows the steps on the right, using the same timings as the simulator — change them above and the numbers here change too.</p>
+      <p>Scroll slowly. The junction on the left follows the steps on the right, using the same timings as the simulator — change them in Settings and the numbers here change too.</p>
       <div class="lane-rule" aria-hidden="true"></div>
     </div>
     <div class="story">
@@ -484,7 +489,6 @@
       </div>
     </div>
   </section>
-
 <!-- ===================== Milestones: a pinned scene that scrolls sideways ===================== -->
   <section class="journey" id="journey" aria-label="From maths to a working signal: seven milestones">
     <div class="journey-pin">
@@ -890,6 +894,7 @@
       </details>
     </div>
   </section>
+  </details>
 </main>
 
 <footer class="app-footer">

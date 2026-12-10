@@ -1044,11 +1044,22 @@ function renderIntersectionState() {
   ui.started = sim.started;
 }
 
+const PHASE_EXPLANATIONS = {
+  NS_GREEN: 'North–south traffic can go. East–west traffic is waiting.',
+  NS_YELLOW: 'North–south traffic is clearing the junction.',
+  ALL_RED_AFTER_NS: 'Both roads are stopped for a safety gap.',
+  EW_GREEN: 'East–west traffic can go. North–south traffic is waiting.',
+  EW_YELLOW: 'East–west traffic is clearing the junction.',
+  ALL_RED_AFTER_EW: 'Both roads are stopped for a safety gap.',
+  PED_WALK: 'Pedestrians can cross. Both roads are stopped.',
+  PED_CLEARANCE: 'Pedestrians finish crossing. Both roads are still stopped.',
+};
+
 function renderInfo() {
   const info = STATES[sim.state];
   const panel = document.querySelector('.info-panel');
   if (panel.dataset.tone !== info.tone) panel.dataset.tone = info.tone;
-  setText('infoPhase', info.name);
+  setText('infoPhase', sim.started ? PHASE_EXPLANATIONS[sim.state] : 'Ready to start');
   setText('infoStateCode', sim.state);
   const remaining = Math.max(0, sim.phaseDuration - sim.phaseElapsed);
   setText('infoRemaining', remaining.toFixed(1));
@@ -1056,17 +1067,11 @@ function renderInfo() {
   readoutEl.classList.toggle('ending', sim.running && settings.mode === 'auto' && info.kind === 'service' && remaining > 0 && remaining <= 3);
   el('phaseProgress').style.width = Math.min(100, (sim.phaseElapsed / sim.phaseDuration) * 100).toFixed(1) + '%';
 
-  let note;
-  let warn = false;
-  if (!sim.started) note = settings.mode === 'auto' ? 'Press Start to run the automatic cycle.' : 'Press Start, then use Manual Next Phase to step through δ.';
-  else if (!sim.running) note = 'Paused — all timers are frozen.';
-  else if (settings.mode === 'auto') note = info.kind === 'clearance' ? 'Clearance interval — it cannot be shortened.' : 'Automatic — the phase ends when the timer reaches 0.';
-  else if (info.kind === 'clearance') {
-    note = remaining > 0 ? `Protected clearance — Next unlocks in ${remaining.toFixed(1)} s.` : 'Clearance complete — press Manual Next Phase.';
-    warn = remaining > 0;
-  } else note = remaining > 0 ? 'Manual — press Next to end this phase (planned time shown).' : 'Manual hold — press Manual Next Phase when ready.';
+  let note = 'Press Start to watch the lights change.';
+  if (sim.started && !sim.running) note = 'Paused. Press Resume to keep going.';
+  else if (sim.running && settings.mode === 'auto') note = 'Seconds until the light changes.';
+  else if (sim.running) note = 'Manual mode. Use Next phase in Settings after any safety gap.';
   setText('infoRemainingNote', note);
-  el('infoRemainingNote').classList.toggle('warn', warn);
 
   const A = activeSetOf(bitsOf(sim.state));
   setText('infoActive', A.length ? A.map(m => MOVEMENT_LABEL[m]).join(', ') : 'None — clearance (all vehicles red)');
@@ -1092,13 +1097,20 @@ function renderSignalWord(id, value, text) {
 }
 
 function renderControls() {
-  el('btnStart').disabled = sim.started;
-  el('btnPause').disabled = !sim.running;
-  el('btnResume').disabled = !(sim.started && !sim.running);
+  setText('runLabel', sim.running ? 'Pause' : sim.started ? 'Resume' : 'Start');
+  const icon = sim.running ? '#i-pause' : '#i-play';
+  if (el('runIcon').getAttribute('href') !== icon) el('runIcon').setAttribute('href', icon);
   el('btnNext').disabled = !sim.running;
   el('btnNext').classList.toggle('emph', settings.mode === 'manual' && sim.running);
   el('btnPed').classList.toggle('pending', sim.P);
-  setText('btnPedLabel', sim.P ? 'Request pending · P = 1' : 'Pedestrian Request');
+  let crossing = '';
+  if (sim.P) crossing = sim.running ? 'Crossing requested. Wait for the walk signal.'
+    : sim.started ? 'Crossing requested. Resume to continue.'
+    : 'Crossing requested. Press Start to run the lights.';
+  else if (sim.state === 'PED_WALK') crossing = 'Walk signal on. Pedestrians can cross.';
+  else if (sim.state === 'PED_CLEARANCE') crossing = 'Crossing is ending. Finish crossing if you’ve already started.';
+  el('crossingStatus').hidden = !crossing;
+  setText('crossingStatus', crossing);
   el('modeAuto').checked = settings.mode === 'auto';
   el('modeManual').checked = settings.mode === 'manual';
   el('speed' + settings.speed).checked = true;
@@ -2483,7 +2495,12 @@ function setupNav() {
     });
     moveInk(best);
   };
-  links.forEach(a => a.addEventListener('click', () => { lockUntil = performance.now() + 900; moveInk(a); }));
+  links.forEach((link, index) => link.addEventListener('click', () => {
+    const target = targets[index];
+    if (target instanceof HTMLDetailsElement) target.open = true;
+    lockUntil = performance.now() + 900;
+    moveInk(link);
+  }));
   window.addEventListener('scroll', pickActive, { passive: true });
   updateNavInk = () => moveInk(activeLink);
   pickActive();
@@ -2821,10 +2838,22 @@ function renderSelfVerification(results) {
  * 12. EVENT BINDING & START-UP
  * ===================================================================== */
 
+function toggleSimulation() {
+  if (!sim.started) startSimulation();
+  else if (sim.running) pauseSimulation();
+  else resumeSimulation();
+}
+
 function bindEvents() {
-  el('btnStart').addEventListener('click', startSimulation);
-  el('btnPause').addEventListener('click', pauseSimulation);
-  el('btnResume').addEventListener('click', resumeSimulation);
+  el('btnStart').addEventListener('click', toggleSimulation);
+  for (const id of ['settings', 'explore', 'walkthrough']) {
+    el(id).addEventListener('toggle', () => {
+      positionSegThumbs();
+      drawTimingDiagram();
+      if (el('explore').open) layoutJourney();
+      requestScrollTick();
+    });
+  }
   el('btnReset').addEventListener('click', resetSimulation);
   el('btnNext').addEventListener('click', manualNext);
   el('btnPed').addEventListener('click', () => requestPedestrianCrossing('button'));
@@ -2878,7 +2907,7 @@ function bindEvents() {
     if (e.target instanceof Element && e.target.closest('input, select, textarea, button, summary, a')) return;
     if (e.code === 'Space') {
       e.preventDefault();
-      if (!sim.started) startSimulation(); else if (sim.running) pauseSimulation(); else resumeSimulation();
+      toggleSimulation();
     } else if (e.key === 'n' || e.key === 'N') {
       manualNext();
     } else if (e.key === 'p' || e.key === 'P') {
