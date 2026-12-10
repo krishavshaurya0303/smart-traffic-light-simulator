@@ -1313,10 +1313,30 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
   .mile-card p:not(.mile-maths) { display: none; }
 }
 
+
+/* =====================================================================
+   16. Simple / Detailed view and the live sentence
+   ===================================================================== */
+body.simple .hide-simple { display: none !important; }
+body.simple .story-maths { display: none; }
+body.simple .btn-grid.two { grid-template-columns: minmax(0, 1fr); }
+.view-chip { gap: 2px; padding: 0 4px; }
+.view-btn { height: 30px; padding: 0 12px; border: 0; border-radius: 6px; cursor: pointer; background: transparent; color: var(--muted); font: 700 condensed 15px var(--display); letter-spacing: .06em; text-transform: uppercase; transition: background-color .25s, color .25s, transform .1s ease-out; }
+.view-btn:hover { color: var(--paint); }
+.view-btn[aria-pressed="true"] { background: var(--paint); color: #0b0c0e; }
+.view-btn:active { transform: scale(.95); }
+.view-btn:focus-visible { outline: 2px solid var(--paint); outline-offset: 1px; }
+.live-sentence {
+  margin: -2px 0 12px; padding: 12px 14px; border-radius: 10px;
+  background: var(--field); border: 1px solid var(--line); border-left: 4px solid var(--tone, var(--green));
+  font-size: 17px; line-height: 1.45; color: var(--paint); transition: border-color .4s;
+}
+.live-sentence b { font-weight: 800; }
+
 </style>
   <script>document.documentElement.classList.add('js');</script>
 </head>
-<body>
+<body class="simple">
 
 <!-- Living sky behind the whole page (drawn by script.js): day → sunset → night → dawn -->
 <canvas class="sky" id="sky" aria-hidden="true"></canvas>
@@ -1352,6 +1372,10 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
       </div>
     </div>
     <div class="header-status rise" style="--d:3">
+      <div class="chip view-chip" role="group" aria-label="How much to show" data-tip="Simple shows only the essentials. Detailed adds the maths, monitor and statistics.">
+        <button type="button" class="view-btn" data-view="simple" aria-pressed="true">Simple</button>
+        <button type="button" class="view-btn" data-view="detailed" aria-pressed="false">Detailed</button>
+      </div>
       <div class="chip sky-chip" role="group" aria-label="Sky" data-tip="Sky: lock it to day or night, or let it cycle (about 2½ minutes per day)">
         <button type="button" class="sky-btn" data-sky="day" aria-pressed="false" aria-label="Always day"><svg class="ic"><use href="#i-sun"/></svg></button>
         <button type="button" class="sky-btn" data-sky="auto" aria-pressed="true" aria-label="Day and night cycle"><svg class="ic"><use href="#i-auto"/></svg></button>
@@ -1364,8 +1388,8 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
       <div class="chip safety-chip safe" id="safetyPill" data-tip="SAFE = ¬(NS∧EW) ∧ ¬(NS∧PED) ∧ ¬(EW∧PED), evaluated on the live signals">
         <svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg><span id="safetyText">SAFE</span>
       </div>
-      <div class="chip readout-chip" data-tip="Current FSM state q"><small>q</small><span id="headerState">NS_GREEN</span></div>
-      <div class="chip readout-chip" data-tip="Elapsed simulation time"><small>T+</small><span id="simClock">00:00.0</span></div>
+      <div class="chip readout-chip hide-simple" data-tip="Current FSM state q"><small>q</small><span id="headerState">NS_GREEN</span></div>
+      <div class="chip readout-chip hide-simple" data-tip="Elapsed simulation time"><small>T+</small><span id="simClock">00:00.0</span></div>
     </div>
   </div>
 </header>
@@ -1377,13 +1401,13 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
     <a href="#timings">Timings</a>
     <a href="#story">How it works</a>
     <a href="#journey">Milestones</a>
-    <a href="#monitor">Safety monitor</a>
-    <a href="#stats">Statistics</a>
-    <a href="#math">Discrete maths</a>
-    <a href="#learn">Maths lesson</a>
+    <a href="#monitor" class="hide-simple">Safety monitor</a>
+    <a href="#stats" class="hide-simple">Statistics</a>
+    <a href="#math" class="hide-simple">Discrete maths</a>
+    <a href="#learn" class="hide-simple">Maths lesson</a>
     <span class="nav-ink" id="navInk" aria-hidden="true"></span>
   </div>
-  <div class="nav-status" aria-hidden="true"><span id="navState">q = NS_GREEN</span><span class="nav-safe safe" id="navSafety">SAFE</span></div>
+  <div class="nav-status hide-simple" aria-hidden="true"><span id="navState">q = NS_GREEN</span><span class="nav-safe safe" id="navSafety">SAFE</span></div>
   <div class="nav-progress" aria-hidden="true"><i id="navProgress"></i></div>
 </nav>
 
@@ -1405,6 +1429,7 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
         <h2>Live intersection</h2>
         <span class="phase-tag" id="phaseTag" data-tone="green">North–South GREEN</span>
       </div>
+      <p class="live-sentence" id="liveSentence" aria-live="polite">Press Start to begin. North–South cars go first.</p>
 
       <div class="intersection-wrap" id="intersectionWrap" data-tone="green">
         <div class="intersection paused" id="intersection" data-ped="STOP" role="img" aria-label="Top view of a four-way road intersection at night with traffic signals, vehicles and pedestrian crossings">
@@ -1535,7 +1560,7 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
     <div class="side-col">
       <!-- C. Traffic signal information panel -->
       <div class="panel info-panel rise" style="--d:4" data-tone="green">
-        <div class="panel-head"><h2>Traffic Signal Information</h2><span class="kicker" id="infoStateCode">NS_GREEN</span></div>
+        <div class="panel-head"><h2>Traffic Signal Information</h2><span class="kicker hide-simple" id="infoStateCode">NS_GREEN</span></div>
         <div class="phase-hero">
           <div class="phase-copy">
             <div class="label">Current phase</div>
@@ -1549,18 +1574,18 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
         <div class="progress" aria-hidden="true"><div id="phaseProgress"></div></div>
         <p class="remaining-note" id="infoRemainingNote">Press Start to run the automatic cycle.</p>
         <dl class="kv">
-          <dt>Active direction</dt><dd id="infoActive">North–South vehicles</dd>
-          <dt>Next phase</dt><dd id="infoNext">North–South YELLOW</dd>
+          <dt>Who may go now</dt><dd id="infoActive">North–South vehicles</dd>
+          <dt>Coming next</dt><dd id="infoNext">North–South YELLOW</dd>
           <dt>North–South</dt><dd><span class="sig-word" id="infoNS">GREEN</span></dd>
           <dt>East–West</dt><dd><span class="sig-word" id="infoEW">RED</span></dd>
-          <dt>Pedestrian</dt><dd><span class="sig-word" id="infoPed">STOP</span></dd>
-          <dt data-tip="R: which vehicle direction gets the next green after a pedestrian phase">Resume after walk</dt><dd id="infoResume">—</dd>
+          <dt>People on foot</dt><dd><span class="sig-word" id="infoPed">STOP</span></dd>
+          <dt data-tip="R: which vehicle direction gets the next green after a pedestrian phase">After people cross</dt><dd id="infoResume">—</dd>
         </dl>
       </div>
 
       <!-- Simulation controls -->
       <div class="panel controls-panel rise" style="--d:5">
-        <div class="panel-head"><h2>Simulation Controls</h2><span class="kbd-hint"><kbd>Space</kbd><kbd>N</kbd><kbd>P</kbd></span></div>
+        <div class="panel-head"><h2>Simulation Controls</h2><span class="kbd-hint hide-simple"><kbd>Space</kbd><kbd>N</kbd><kbd>P</kbd></span></div>
 
         <div class="btn-grid">
           <button class="btn primary magnetic" id="btnStart" data-tip="Start from the initial state q₀ = NS_GREEN"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span>Start Simulation</span></button>
@@ -1569,12 +1594,12 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
           <button class="btn danger" id="btnReset" data-tip="Restore the initial state, timers, queues and statistics"><svg class="ic" aria-hidden="true"><use href="#i-reset"/></svg><span>Reset</span></button>
         </div>
         <div class="btn-grid two">
-          <button class="btn accent magnetic" id="btnNext" data-tip="Ask δ for the next permitted state. Clearance intervals cannot be skipped."><svg class="ic" aria-hidden="true"><use href="#i-next"/></svg><span>Manual Next Phase</span></button>
+          <button class="btn accent magnetic hide-simple" id="btnNext" data-tip="Ask δ for the next permitted state. Clearance intervals cannot be skipped."><svg class="ic" aria-hidden="true"><use href="#i-next"/></svg><span>Manual Next Phase</span></button>
           <button class="btn ped magnetic" id="btnPed" data-tip="Store a pedestrian request P = 1; it is served at the next all-red"><svg class="ic" aria-hidden="true"><use href="#i-walk"/></svg><span id="btnPedLabel">Pedestrian Request</span></button>
         </div>
 
         <div class="control-grid">
-          <div class="control-row">
+          <div class="control-row hide-simple">
             <span class="control-label">Mode</span>
             <div class="seg" role="radiogroup" aria-label="Control mode">
               <span class="seg-thumb" aria-hidden="true"></span>
@@ -1591,7 +1616,7 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
               <input type="radio" name="speed" id="speed4" value="4"><label for="speed4">4×</label>
             </div>
           </div>
-          <div class="control-row">
+          <div class="control-row hide-simple">
             <label class="control-label" for="volumeSelect">Traffic</label>
             <select id="volumeSelect" data-tip="Average gap between arrivals on each approach; every gap is randomly varied by ±55 %">
               <option value="light">Light — 1 per 6.5 s</option>
@@ -1599,7 +1624,7 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
               <option value="heavy">Heavy — 1 per 2.1 s</option>
             </select>
           </div>
-          <div class="control-row">
+          <div class="control-row hide-simple">
             <span class="control-label">Walkers</span>
             <label class="switch" data-tip="Pedestrians press the button by themselves at random times">
               <input type="checkbox" id="autoPedToggle"><span class="slider"></span><span>Random requests</span>
@@ -1609,7 +1634,7 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
 
       </div>
       <!-- 10. Event log -->
-      <div class="panel log-panel rise" style="--d:6" id="log">
+      <div class="panel log-panel rise hide-simple" style="--d:6" id="log">
         <div class="panel-head"><h2>Event log</h2><span class="muted" id="logCount">0 events</span><button class="btn small ghost" id="btnClearLog">Clear Log</button></div>
         <ol class="event-log" id="eventLog" aria-live="polite"></ol>
       </div>
@@ -1898,7 +1923,7 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
   </section>
 
   <!-- ===================== Monitor + Stats ===================== -->
-  <section class="ops-grid">
+  <section class="ops-grid hide-simple">
 
     <!-- 9. Live Safety and Logic Monitor -->
     <div class="panel monitor-panel reveal" id="monitor">
@@ -1971,7 +1996,7 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
   </section>
 
   <!-- ===================== 8. DISCRETE MATHEMATICS PANEL ===================== -->
-  <section id="math" class="math-section">
+  <section id="math" class="math-section hide-simple">
     <div class="section-title reveal">
       <h2>Discrete Mathematics Concepts Used in Traffic Light Simulation</h2>
       <p>Every diagram and value below is generated from the same JavaScript objects that drive the simulator, and updates live.</p>
@@ -2116,7 +2141,7 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
   </section>
 
   <!-- ===================== 11. EDUCATIONAL SECTION ===================== -->
-  <section id="learn" class="learn-section">
+  <section id="learn" class="learn-section hide-simple">
     <div class="section-title reveal">
       <h2>How Discrete Mathematics Controls a Traffic Signal</h2>
       <p>A plain-language walk-through for a second-year CSE presentation.</p>
@@ -2267,6 +2292,18 @@ const STATES = Object.freeze({
 });
 
 const STATE_IDS = Object.freeze(Object.keys(STATES));
+
+/** Everyday-language name of each state, shown first in the Simple view. */
+const PLAIN_NAME = Object.freeze({
+  NS_GREEN: 'North–South cars go',
+  NS_YELLOW: 'North–South: finish crossing',
+  ALL_RED_AFTER_NS: 'Everyone stops (safety gap)',
+  EW_GREEN: 'East–West cars go',
+  EW_YELLOW: 'East–West: finish crossing',
+  ALL_RED_AFTER_EW: 'Everyone stops (safety gap)',
+  PED_WALK: 'People cross the road',
+  PED_CLEARANCE: 'People finish crossing',
+});
 const INITIAL_STATE = 'NS_GREEN'; // q₀
 
 /**
@@ -3232,7 +3269,7 @@ function renderIntersectionState() {
   }
   const tag = el('phaseTag');
   if (tag.dataset.tone !== tone) tag.dataset.tone = tone;
-  setText('phaseTag', STATES[sim.state].name);
+  setText('phaseTag', PLAIN_NAME[sim.state]);
   const progress = Math.min(1, sim.phaseElapsed / sim.phaseDuration).toFixed(3);
   for (const li of phaseStripItems) {
     const current = li.dataset.state === sim.state;
@@ -3255,7 +3292,7 @@ function renderInfo() {
   const info = STATES[sim.state];
   const panel = document.querySelector('.info-panel');
   if (panel.dataset.tone !== info.tone) panel.dataset.tone = info.tone;
-  setText('infoPhase', info.name);
+  setText('infoPhase', PLAIN_NAME[sim.state]);
   setText('infoStateCode', sim.state);
   const remaining = Math.max(0, sim.phaseDuration - sim.phaseElapsed);
   setText('infoRemaining', remaining.toFixed(1));
@@ -3267,7 +3304,7 @@ function renderInfo() {
   let warn = false;
   if (!sim.started) note = settings.mode === 'auto' ? 'Press Start to run the automatic cycle.' : 'Press Start, then use Manual Next Phase to step through δ.';
   else if (!sim.running) note = 'Paused — all timers are frozen.';
-  else if (settings.mode === 'auto') note = info.kind === 'clearance' ? 'Clearance interval — it cannot be shortened.' : 'Automatic — the phase ends when the timer reaches 0.';
+  else if (settings.mode === 'auto') note = info.kind === 'clearance' ? 'Safety gap — it always runs its full time.' : 'The light changes by itself when the timer reaches 0.';
   else if (info.kind === 'clearance') {
     note = remaining > 0 ? `Protected clearance — Next unlocks in ${remaining.toFixed(1)} s.` : 'Clearance complete — press Manual Next Phase.';
     warn = remaining > 0;
@@ -3276,20 +3313,21 @@ function renderInfo() {
   el('infoRemainingNote').classList.toggle('warn', warn);
 
   const A = activeSetOf(bitsOf(sim.state));
-  setText('infoActive', A.length ? A.map(m => MOVEMENT_LABEL[m]).join(', ') : 'None — clearance (all vehicles red)');
+  setText('infoActive', A.length ? A.map(m => MOVEMENT_LABEL[m]).join(', ') : 'Nobody — the junction is emptying');
   const edge = delta(sim.state, currentInputs());
-  let nextText = edge ? STATES[edge.to].name : '—';
-  if (edge && edge.to === 'PED_WALK') nextText += ' (request pending)';
+  let nextText = edge ? PLAIN_NAME[edge.to] : '—';
+  if (edge && edge.to === 'PED_WALK') nextText += ' (someone pressed the button)';
   setText('infoNext', nextText);
 
   const signals = info.signals;
   renderSignalWord('infoNS', signals.NS, signals.NS);
   renderSignalWord('infoEW', signals.EW, signals.EW);
   const pedText = signals.PED === 'WALK' ? 'WALK'
-    : signals.PED === 'CLEARANCE' ? 'STOP — clearing (flashing)'
-    : sim.P ? 'STOP — request pending' : 'STOP';
+    : signals.PED === 'CLEARANCE' ? 'FINISH CROSSING'
+    : sim.P ? 'WAIT — button pressed' : 'WAIT';
   renderSignalWord('infoPed', signals.PED, pedText);
-  setText('infoResume', sim.R ? (sim.R === 'NS' ? 'North–South (R = NS)' : 'East–West (R = EW)') : '—');
+  setText('infoResume', sim.R ? (sim.R === 'NS' ? 'North–South cars' : 'East–West cars') : '—');
+  renderLiveSentence(remaining);
 }
 
 function renderSignalWord(id, value, text) {
@@ -3800,7 +3838,7 @@ function setStoryState(state) {
   visual.dataset.ped = signals.PED;
   const phase = el('storyPhase');
   phase.dataset.tone = STATES[state].tone;
-  phase.textContent = STATES[state].name;
+  phase.textContent = PLAIN_NAME[state];
   const A = activeSetOf(bitsOf(state));
   const who = { NS: 'North–South cars', EW: 'East–West cars', PED: 'pedestrians' };
   el('storyWho').textContent = A.length ? `Who may go: ${A.map(m => who[m]).join(', ')}` : 'Who may go: nobody — the junction empties';
@@ -3861,7 +3899,7 @@ function buildRoadMarks() {
   const max = scrollMax();
   document.querySelectorAll('#navLinks a').forEach(link => {
     const target = document.querySelector(link.getAttribute('href'));
-    if (!target) return;
+    if (!target || !link.offsetParent || !target.offsetParent && getComputedStyle(target).position !== 'fixed' && !target.getClientRects().length) return;
     const top = target.getBoundingClientRect().top + window.scrollY - 70;
     const p = Math.min(1, Math.max(0, top / max));
     const mark = document.createElement('button');
@@ -4581,6 +4619,54 @@ function setupJourney() {
   updateJourney();
 }
 
+/* ---------- the live sentence: what is happening right now, in plain words ---------- */
+function renderLiveSentence(remaining) {
+  const node = el('liveSentence');
+  node.style.setProperty('--tone', TONE_COLORS[STATES[sim.state].tone]);
+  if (!sim.started) { setHTML('liveSentence', 'Press <b>Start</b> to begin. North–South cars go first.'); return; }
+  const secs = Math.max(1, Math.ceil(remaining));
+  const s = secs === 1 ? '1 second' : `${secs} seconds`;
+  const after = { NS: 'North–South', EW: 'East–West' };
+  const next = delta(sim.state, currentInputs());
+  const nextWho = next && next.to === 'PED_WALK' ? 'people cross the road' : next && next.to.startsWith('EW') ? 'East–West cars go' : 'North–South cars go';
+  const text = {
+    NS_GREEN: `<b>North–South</b> cars are moving. East–West cars wait at red. Turns yellow in <b>${s}</b>.`,
+    NS_YELLOW: `<b>Yellow</b>: North–South cars finish crossing. All lights turn red in <b>${s}</b>.`,
+    ALL_RED_AFTER_NS: `<b>Every light is red</b> for a moment so the junction empties. Next, ${nextWho}.`,
+    EW_GREEN: `<b>East–West</b> cars are moving. North–South cars wait at red. Turns yellow in <b>${s}</b>.`,
+    EW_YELLOW: `<b>Yellow</b>: East–West cars finish crossing. All lights turn red in <b>${s}</b>.`,
+    ALL_RED_AFTER_EW: `<b>Every light is red</b> for a moment so the junction empties. Next, ${nextWho}.`,
+    PED_WALK: `<b>All cars have stopped.</b> People are crossing — <b>${s}</b> left to start.`,
+    PED_CLEARANCE: `People <b>finish crossing</b>; nobody new starts. Then ${after[sim.R] || 'the next'} cars go.`,
+  }[sim.state];
+  let extra = '';
+  if (!sim.running) extra = ' <b>Paused</b> — press Resume to continue.';
+  else if (sim.P && sim.state !== 'PED_WALK') extra = ' Someone pressed the <b>walk button</b> — people cross at the next red.';
+  else if (settings.mode === 'manual') extra = ' Manual mode: press <b>Next phase</b> when ready.';
+  setHTML('liveSentence', text + extra);
+}
+
+/* ---------- Simple / Detailed view ---------- */
+function setView(view) {
+  document.body.classList.toggle('simple', view === 'simple');
+  document.querySelectorAll('.view-btn').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
+  try { localStorage.setItem('stls-view', view); } catch (e) { /* storage may be unavailable */ }
+  if (view === 'simple' && settings.mode === 'manual') setMode('auto');   // Next phase is hidden in Simple
+  layoutJourney();
+  buildRoadMarks();
+  updateNavInk();
+  positionSegThumbs();
+  fitIntersection();
+  requestScrollTick();
+}
+
+function setupView() {
+  let saved = 'simple';
+  try { saved = localStorage.getItem('stls-view') || 'simple'; } catch (e) { /* ignore */ }
+  document.querySelectorAll('.view-btn').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
+  setView(saved);
+}
+
 /* ---------- motion helpers (UI only; they never touch the simulation) ---------- */
 
 /** Restarts a one-shot CSS animation by removing and re-adding its class. */
@@ -5134,6 +5220,7 @@ function init() {
   setupHistoryBrush();
   setupMagnetic();
   setupRoadCarDrag();
+  setupView();
   fitIntersection();
   logEvent('Simulator loaded — press Start Simulation', 'system');
   renderEvaluator();

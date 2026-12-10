@@ -69,6 +69,11 @@ brighter by day; at night the ground darkens, streetlights come on and headlight
 progress, ← → buttons and dots. Technique: a tall section, a `position: sticky` 100vh scene, scroll progress
 mapped to `translateX`, and per-frame easing (`x += (target − x) × 0.12`) for smoothness.
 
+**Simple / Detailed view.** The page opens in *Simple* view: the junction, a one-line sentence saying what is
+happening right now ("North–South cars are moving… turns yellow in 9 seconds"), plain names for each phase, the
+basic controls, timings, the scroll story and milestones. *Detailed* (switch in the header) adds manual mode, the
+event log, the safety monitor, statistics and all the maths panels. The choice is remembered in the browser.
+
 Two sections are written for people who have not studied the maths:
 
 * **Signal timings** — five cards (Go time, Finish crossing, Safety gap, Walk, Finish on foot) with a slider,

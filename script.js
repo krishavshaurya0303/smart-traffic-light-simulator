@@ -60,6 +60,18 @@ const STATES = Object.freeze({
 });
 
 const STATE_IDS = Object.freeze(Object.keys(STATES));
+
+/** Everyday-language name of each state, shown first in the Simple view. */
+const PLAIN_NAME = Object.freeze({
+  NS_GREEN: 'North–South cars go',
+  NS_YELLOW: 'North–South: finish crossing',
+  ALL_RED_AFTER_NS: 'Everyone stops (safety gap)',
+  EW_GREEN: 'East–West cars go',
+  EW_YELLOW: 'East–West: finish crossing',
+  ALL_RED_AFTER_EW: 'Everyone stops (safety gap)',
+  PED_WALK: 'People cross the road',
+  PED_CLEARANCE: 'People finish crossing',
+});
 const INITIAL_STATE = 'NS_GREEN'; // q₀
 
 /**
@@ -1025,7 +1037,7 @@ function renderIntersectionState() {
   }
   const tag = el('phaseTag');
   if (tag.dataset.tone !== tone) tag.dataset.tone = tone;
-  setText('phaseTag', STATES[sim.state].name);
+  setText('phaseTag', PLAIN_NAME[sim.state]);
   const progress = Math.min(1, sim.phaseElapsed / sim.phaseDuration).toFixed(3);
   for (const li of phaseStripItems) {
     const current = li.dataset.state === sim.state;
@@ -1048,7 +1060,7 @@ function renderInfo() {
   const info = STATES[sim.state];
   const panel = document.querySelector('.info-panel');
   if (panel.dataset.tone !== info.tone) panel.dataset.tone = info.tone;
-  setText('infoPhase', info.name);
+  setText('infoPhase', PLAIN_NAME[sim.state]);
   setText('infoStateCode', sim.state);
   const remaining = Math.max(0, sim.phaseDuration - sim.phaseElapsed);
   setText('infoRemaining', remaining.toFixed(1));
@@ -1060,7 +1072,7 @@ function renderInfo() {
   let warn = false;
   if (!sim.started) note = settings.mode === 'auto' ? 'Press Start to run the automatic cycle.' : 'Press Start, then use Manual Next Phase to step through δ.';
   else if (!sim.running) note = 'Paused — all timers are frozen.';
-  else if (settings.mode === 'auto') note = info.kind === 'clearance' ? 'Clearance interval — it cannot be shortened.' : 'Automatic — the phase ends when the timer reaches 0.';
+  else if (settings.mode === 'auto') note = info.kind === 'clearance' ? 'Safety gap — it always runs its full time.' : 'The light changes by itself when the timer reaches 0.';
   else if (info.kind === 'clearance') {
     note = remaining > 0 ? `Protected clearance — Next unlocks in ${remaining.toFixed(1)} s.` : 'Clearance complete — press Manual Next Phase.';
     warn = remaining > 0;
@@ -1069,20 +1081,21 @@ function renderInfo() {
   el('infoRemainingNote').classList.toggle('warn', warn);
 
   const A = activeSetOf(bitsOf(sim.state));
-  setText('infoActive', A.length ? A.map(m => MOVEMENT_LABEL[m]).join(', ') : 'None — clearance (all vehicles red)');
+  setText('infoActive', A.length ? A.map(m => MOVEMENT_LABEL[m]).join(', ') : 'Nobody — the junction is emptying');
   const edge = delta(sim.state, currentInputs());
-  let nextText = edge ? STATES[edge.to].name : '—';
-  if (edge && edge.to === 'PED_WALK') nextText += ' (request pending)';
+  let nextText = edge ? PLAIN_NAME[edge.to] : '—';
+  if (edge && edge.to === 'PED_WALK') nextText += ' (someone pressed the button)';
   setText('infoNext', nextText);
 
   const signals = info.signals;
   renderSignalWord('infoNS', signals.NS, signals.NS);
   renderSignalWord('infoEW', signals.EW, signals.EW);
   const pedText = signals.PED === 'WALK' ? 'WALK'
-    : signals.PED === 'CLEARANCE' ? 'STOP — clearing (flashing)'
-    : sim.P ? 'STOP — request pending' : 'STOP';
+    : signals.PED === 'CLEARANCE' ? 'FINISH CROSSING'
+    : sim.P ? 'WAIT — button pressed' : 'WAIT';
   renderSignalWord('infoPed', signals.PED, pedText);
-  setText('infoResume', sim.R ? (sim.R === 'NS' ? 'North–South (R = NS)' : 'East–West (R = EW)') : '—');
+  setText('infoResume', sim.R ? (sim.R === 'NS' ? 'North–South cars' : 'East–West cars') : '—');
+  renderLiveSentence(remaining);
 }
 
 function renderSignalWord(id, value, text) {
@@ -1593,7 +1606,7 @@ function setStoryState(state) {
   visual.dataset.ped = signals.PED;
   const phase = el('storyPhase');
   phase.dataset.tone = STATES[state].tone;
-  phase.textContent = STATES[state].name;
+  phase.textContent = PLAIN_NAME[state];
   const A = activeSetOf(bitsOf(state));
   const who = { NS: 'North–South cars', EW: 'East–West cars', PED: 'pedestrians' };
   el('storyWho').textContent = A.length ? `Who may go: ${A.map(m => who[m]).join(', ')}` : 'Who may go: nobody — the junction empties';
@@ -1654,7 +1667,7 @@ function buildRoadMarks() {
   const max = scrollMax();
   document.querySelectorAll('#navLinks a').forEach(link => {
     const target = document.querySelector(link.getAttribute('href'));
-    if (!target) return;
+    if (!target || !link.offsetParent || !target.offsetParent && getComputedStyle(target).position !== 'fixed' && !target.getClientRects().length) return;
     const top = target.getBoundingClientRect().top + window.scrollY - 70;
     const p = Math.min(1, Math.max(0, top / max));
     const mark = document.createElement('button');
@@ -2374,6 +2387,54 @@ function setupJourney() {
   updateJourney();
 }
 
+/* ---------- the live sentence: what is happening right now, in plain words ---------- */
+function renderLiveSentence(remaining) {
+  const node = el('liveSentence');
+  node.style.setProperty('--tone', TONE_COLORS[STATES[sim.state].tone]);
+  if (!sim.started) { setHTML('liveSentence', 'Press <b>Start</b> to begin. North–South cars go first.'); return; }
+  const secs = Math.max(1, Math.ceil(remaining));
+  const s = secs === 1 ? '1 second' : `${secs} seconds`;
+  const after = { NS: 'North–South', EW: 'East–West' };
+  const next = delta(sim.state, currentInputs());
+  const nextWho = next && next.to === 'PED_WALK' ? 'people cross the road' : next && next.to.startsWith('EW') ? 'East–West cars go' : 'North–South cars go';
+  const text = {
+    NS_GREEN: `<b>North–South</b> cars are moving. East–West cars wait at red. Turns yellow in <b>${s}</b>.`,
+    NS_YELLOW: `<b>Yellow</b>: North–South cars finish crossing. All lights turn red in <b>${s}</b>.`,
+    ALL_RED_AFTER_NS: `<b>Every light is red</b> for a moment so the junction empties. Next, ${nextWho}.`,
+    EW_GREEN: `<b>East–West</b> cars are moving. North–South cars wait at red. Turns yellow in <b>${s}</b>.`,
+    EW_YELLOW: `<b>Yellow</b>: East–West cars finish crossing. All lights turn red in <b>${s}</b>.`,
+    ALL_RED_AFTER_EW: `<b>Every light is red</b> for a moment so the junction empties. Next, ${nextWho}.`,
+    PED_WALK: `<b>All cars have stopped.</b> People are crossing — <b>${s}</b> left to start.`,
+    PED_CLEARANCE: `People <b>finish crossing</b>; nobody new starts. Then ${after[sim.R] || 'the next'} cars go.`,
+  }[sim.state];
+  let extra = '';
+  if (!sim.running) extra = ' <b>Paused</b> — press Resume to continue.';
+  else if (sim.P && sim.state !== 'PED_WALK') extra = ' Someone pressed the <b>walk button</b> — people cross at the next red.';
+  else if (settings.mode === 'manual') extra = ' Manual mode: press <b>Next phase</b> when ready.';
+  setHTML('liveSentence', text + extra);
+}
+
+/* ---------- Simple / Detailed view ---------- */
+function setView(view) {
+  document.body.classList.toggle('simple', view === 'simple');
+  document.querySelectorAll('.view-btn').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
+  try { localStorage.setItem('stls-view', view); } catch (e) { /* storage may be unavailable */ }
+  if (view === 'simple' && settings.mode === 'manual') setMode('auto');   // Next phase is hidden in Simple
+  layoutJourney();
+  buildRoadMarks();
+  updateNavInk();
+  positionSegThumbs();
+  fitIntersection();
+  requestScrollTick();
+}
+
+function setupView() {
+  let saved = 'simple';
+  try { saved = localStorage.getItem('stls-view') || 'simple'; } catch (e) { /* ignore */ }
+  document.querySelectorAll('.view-btn').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
+  setView(saved);
+}
+
 /* ---------- motion helpers (UI only; they never touch the simulation) ---------- */
 
 /** Restarts a one-shot CSS animation by removing and re-adding its class. */
@@ -2927,6 +2988,7 @@ function init() {
   setupHistoryBrush();
   setupMagnetic();
   setupRoadCarDrag();
+  setupView();
   fitIntersection();
   logEvent('Simulator loaded — press Start Simulation', 'system');
   renderEvaluator();

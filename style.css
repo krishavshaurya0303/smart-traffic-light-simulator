@@ -1303,3 +1303,23 @@ input.invalid { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48
   .journey-head { padding-top: 56px; } .journey-head h2 { font-size: clamp(26px, 3.2vw, 44px); }
   .mile-card p:not(.mile-maths) { display: none; }
 }
+
+
+/* =====================================================================
+   16. Simple / Detailed view and the live sentence
+   ===================================================================== */
+body.simple .hide-simple { display: none !important; }
+body.simple .story-maths { display: none; }
+body.simple .btn-grid.two { grid-template-columns: minmax(0, 1fr); }
+.view-chip { gap: 2px; padding: 0 4px; }
+.view-btn { height: 30px; padding: 0 12px; border: 0; border-radius: 6px; cursor: pointer; background: transparent; color: var(--muted); font: 700 condensed 15px var(--display); letter-spacing: .06em; text-transform: uppercase; transition: background-color .25s, color .25s, transform .1s ease-out; }
+.view-btn:hover { color: var(--paint); }
+.view-btn[aria-pressed="true"] { background: var(--paint); color: #0b0c0e; }
+.view-btn:active { transform: scale(.95); }
+.view-btn:focus-visible { outline: 2px solid var(--paint); outline-offset: 1px; }
+.live-sentence {
+  margin: -2px 0 12px; padding: 12px 14px; border-radius: 10px;
+  background: var(--field); border: 1px solid var(--line); border-left: 4px solid var(--tone, var(--green));
+  font-size: 17px; line-height: 1.45; color: var(--paint); transition: border-color .4s;
+}
+.live-sentence b { font-weight: 800; }
